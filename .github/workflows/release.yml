@@ -40,10 +40,8 @@ jobs:
             ~/.cargo/git
             ext/disktree-native/target
           key: release-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ext/**/Cargo.lock') }}
-      - name: Build NSH nightly and select it for subsequent steps
-        run: |
-          scripts/setup-nightly.sh
-          echo "$PWD/.nsh/bin" >> "$GITHUB_PATH"
+      - name: Setup NSH
+        uses: native-shell/setup-nsh@v1
       - name: Installer regression tests
         run: python -B -m unittest discover -s tests -p 'test_*.py' -v
       - name: Build native package

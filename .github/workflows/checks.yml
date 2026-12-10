@@ -50,10 +50,8 @@ jobs:
             ~/.cargo/git
             ext/disktree-native/target
           key: desktop-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ext/**/Cargo.lock') }}
-      - name: Build NSH nightly and select it for subsequent steps
-        run: |
-          scripts/setup-nightly.sh
-          echo "$PWD/.nsh/bin" >> "$GITHUB_PATH"
+      - name: Setup NSH
+        uses: native-shell/setup-nsh@v1
       - name: Rust tests and lint
         run: |
           nsh check
