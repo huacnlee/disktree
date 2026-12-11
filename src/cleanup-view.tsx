@@ -265,6 +265,7 @@ function MatchRow(p: { node: DiskNode; selected: boolean; select: (on: boolean) 
   const folder = () => shortPath(p.node.path.slice(0, p.node.path.lastIndexOf("/")) || "/");
   return (
     <View
+      onPress={() => p.select(!p.selected)}
       class={`h-11 flex-row items-center gap-3 pl-4 pr-3 hover:bg-accent/60 ${p.selected ? "bg-primary/5" : ""}`}
     >
       <Checkbox label={`Select ${p.node.path}`} checked={p.selected} change={p.select} />
