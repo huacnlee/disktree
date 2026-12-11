@@ -7,7 +7,7 @@ on:
       version:
         description: Version to build (without v)
         required: true
-        default: '0.1.1'
+        default: '0.2.0'
 permissions:
   contents: read
 concurrency:
@@ -42,6 +42,8 @@ jobs:
           key: release-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ext/**/Cargo.lock') }}
       - name: Setup NSH
         uses: native-shell/setup-nsh@v1
+        with:
+          version: nightly
       - name: Installer regression tests
         run: python -B -m unittest discover -s tests -p 'test_*.py' -v
       - name: Build native package

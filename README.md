@@ -85,7 +85,7 @@ nsh dev
 Build an installer and updater archive for the current platform with Python 3.11+ and Xcode Command Line Tools on macOS or GTK 4 and GStreamer development libraries on Linux. The archives are written to `.nsh/dist/`.
 
 ```sh
-python3 scripts/build-release.py --version 0.1.8
+python3 scripts/build-release.py --version 0.2.0
 nsh check
 cargo test --manifest-path ext/disktree-native/Cargo.toml --locked
 python3 -B -m unittest discover -s tests -p 'test_*.py' -v
