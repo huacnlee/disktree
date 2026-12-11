@@ -739,6 +739,24 @@ fn view(index: &Index, data: &Value) -> Result<Value> {
         "map":tiles,"ancestors":ancestors,"offset":offset,"count":total.count,"pageSize":PAGE_SIZE}),
     )
 }
+/// The scanned children of each requested folder (`{paths}` → `{path: [entry]}`),
+/// unpaged, for rules the app matches itself. Unknown paths are left out.
+fn children(index: &Index, data: &Value) -> Result<Value> {
+    let _access = index.access.lock().map_err(io)?;
+    let mut result = serde_json::Map::new();
+    for path in data["paths"].as_array().ok_or("Missing paths")? {
+        let path = path.as_str().ok_or("Invalid path")?;
+        if let Some(id) = index.lookup(path)? {
+            let entries = index
+                .children(id)?
+                .into_iter()
+                .map(|child| index.shallow(child))
+                .collect::<Result<Vec<_>>>()?;
+            result.insert(path.to_owned(), json!(entries));
+        }
+    }
+    Ok(Value::Object(result))
+}
 fn validate_removal(index: &Index, paths: &[String], permanent: bool) -> Result<()> {
     if paths.is_empty() {
         return Err("Nothing marked".into());
@@ -895,15 +913,33 @@ fn remove_with_progress(
         .into_iter()
         .filter(|p| unique.insert(p.clone()))
         .collect();
-    validate_removal(index, &paths, permanent)?;
+    if paths.is_empty() {
+        return Err("Nothing marked".into());
+    }
+    if paths
+        .iter()
+        .any(|path| paths.iter().any(|other| inside(path, other)))
+    {
+        return Err("Overlapping selections".into());
+    }
+    // Each item is checked on its own: one entry that changed or cannot be
+    // removed is reported and skipped, and the others are still removed.
+    let mut failed = vec![];
+    let mut accepted = vec![];
     let mut totals = vec![];
-    for path in &paths {
-        let node = index.node(
-            index
-                .lookup(path)?
-                .ok_or("Only scanned descendants can be removed")?,
-        )?;
-        totals.push((node.files.max(u64::from(!node.directory)), node.size));
+    for path in paths {
+        match validate_removal(index, std::slice::from_ref(&path), permanent).and_then(|()| {
+            let id = index
+                .lookup(&path)?
+                .ok_or("Only scanned descendants can be removed")?;
+            index.node(id)
+        }) {
+            Ok(node) => {
+                totals.push((node.files.max(u64::from(!node.directory)), node.size));
+                accepted.push(path);
+            }
+            Err(error) => failed.push(json!({"path":path,"error":error})),
+        }
     }
     let device = index.root()?.record.device;
     let workers = if permanent {
@@ -918,15 +954,17 @@ fn remove_with_progress(
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     };
     lock().publish(true);
-    let mut item = 0;
-    let result = execute_removals(paths, |path| {
+    let mut position = 0;
+    let mut done = 0;
+    let mut result = execute_removals(accepted, |path| {
         let (base_files, base_bytes) = {
             let mut progress = lock();
             progress.current = path.to_owned();
             progress.publish(true);
             (progress.files, progress.bytes)
         };
-        let (files, bytes) = totals[item];
+        let (files, bytes) = totals[position];
+        position += 1;
         let result = if permanent {
             // Files listed without a size count as this item's average.
             let average = bytes / files.max(1);
@@ -940,33 +978,56 @@ fn remove_with_progress(
         } else {
             execute(&mut trash_command(path))
         };
+        let mut progress = lock();
         if result.is_ok() {
-            item += 1;
-            let mut progress = lock();
-            progress.items = item;
+            done += 1;
+            progress.items = done;
             progress.files = base_files + files;
             progress.bytes = base_bytes + bytes;
-            progress.publish(true);
+        } else {
+            // Skip a failed item's share so the bar still reaches the end.
+            progress.total_files = progress.total_files.saturating_sub(files);
+            progress.total_bytes = progress.total_bytes.saturating_sub(bytes);
+            progress.files = base_files;
+            progress.bytes = base_bytes;
         }
+        progress.publish(true);
         result
-    });
+    })?;
+    if let Some(list) = result["failed"].as_array_mut() {
+        failed.append(list);
+    }
+    if !failed.is_empty() {
+        result["error"] = json!(if failed.len() == 1 {
+            format!(
+                "Could not remove {}: {}",
+                failed[0]["path"].as_str().unwrap_or(""),
+                failed[0]["error"].as_str().unwrap_or("")
+            )
+        } else {
+            format!("{} items could not be removed.", failed.len())
+        });
+    }
+    result["failed"] = json!(failed);
     let mut progress = lock();
     progress.current.clear();
     progress.publish(true);
-    result
+    Ok(result)
 }
+/// Runs `action` on every path, continuing past failures, and reports both.
 fn execute_removals(
     paths: Vec<String>,
     mut action: impl FnMut(&str) -> Result<()>,
 ) -> Result<Value> {
     let mut completed = vec![];
+    let mut failed = vec![];
     for path in paths {
-        if let Err(error) = action(&path) {
-            return Ok(json!({"completed":completed,"error":error}));
+        match action(&path) {
+            Ok(()) => completed.push(path),
+            Err(error) => failed.push(json!({"path":path,"error":error})),
         }
-        completed.push(path);
     }
-    Ok(json!({"completed":completed}))
+    Ok(json!({"completed":completed,"failed":failed}))
 }
 
 fn mark_ancestors(index: &Index, id: NodeId, dirty: &mut HashSet<NodeId>) -> Result<()> {
@@ -1262,6 +1323,7 @@ pub(super) fn dispatch(route: &str, data: &Value) -> Result<Value> {
                 .collect();
             removal_snapshot(data, response, &completed)?
         }
+        "/children" => children(index(data)?.as_ref(), data)?,
         "/empty-trash" => {
             *publish_progress(data)?.lock().map_err(io)? =
                 json!({"percent":0,"items":0,"totalItems":0});

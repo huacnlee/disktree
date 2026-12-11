@@ -16,6 +16,7 @@ export const scanner: Scanner = {
       progressToken,
     }),
   removalProgress: (progressToken) => request("/progress", { progressToken }),
+  children: (id, paths) => request("/children", { id, paths }),
   uiScript: () => request("/ui-script", {}),
   recordUpdate: (outcome, message, version) =>
     request("/smoke-record", { outcome, message, version }),

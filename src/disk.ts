@@ -215,8 +215,14 @@ export interface RemovalProgress {
   totalBytes?: number;
   current?: string;
 }
+export interface RemovalFailure {
+  path: string;
+  error: string;
+}
 export interface RemovalResult {
   completed: string[] | boolean;
+  /** Items that were skipped, each with its reason; the others were removed. */
+  failed?: RemovalFailure[];
   snapshot?: Partial<Snapshot>;
   error?: string;
   warning?: string;
@@ -246,7 +252,37 @@ export interface Scanner {
     progressToken: string,
   ): Promise<RemovalResult>;
   removalProgress(progressToken: string): Promise<RemovalProgress | null>;
+  /** The scanned children of each folder in `paths`; unscanned folders are left out. */
+  children?(id: string, paths: string[]): Promise<Record<string, DiskNode[]>>;
   /** The unattended smoke-test script from `DISKTREE_UI_SCRIPT`, or "". */
   uiScript?(): Promise<string>;
   recordUpdate?(outcome: string, message: string, version: string): Promise<null>;
+}
+
+/** A cleanup rule: a path pattern and optional age and size conditions. */
+export interface CleanupRule {
+  id: string;
+  /** What it finds, as the list's group title ("Rust build output"). */
+  label: string;
+  /** One of Disktree's recommendations; the user can turn it off, not delete it. */
+  builtin?: boolean;
+  /** `~/.noop/work/*`, `node_modules` (any depth), `build/**` (below the scan). */
+  pattern: string;
+  olderThanDays?: number;
+  minSize?: number;
+  enabled: boolean;
+}
+export interface RuleMatch extends DiskNode {
+  /** The id of the rule whose walk reached it first. */
+  rule: string;
+}
+export interface RuleMatches {
+  matches: RuleMatch[];
+  size: number;
+  /** The search stopped before listing every folder of a very large scan. */
+  truncated: boolean;
+}
+/** Whether `path` is `parent` itself or inside it (also when `parent` is `/`). */
+export function within(path: string, parent: string): boolean {
+  return path === parent || path.startsWith(parent.endsWith("/") ? parent : parent + "/");
 }
