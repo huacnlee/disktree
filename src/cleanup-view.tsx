@@ -17,6 +17,8 @@ import {
   Refresh,
   Robot,
   Sparkles,
+  Trash,
+  Download,
 } from "nsh-icon-tabler";
 import { type CleanupRule, type DiskNode, type RuleMatch, type RuleMatches, formatSize } from "./disk";
 import { Badge, Button, Checkbox, EmptyState, IconButton, IconSlot, SizeBar, motion } from "./ui";
@@ -33,6 +35,15 @@ const icons: Record<string, string> = {
   "large-logs": FileText,
   "noop-work": Robot,
   "ds-store": BrandApple,
+  "cargo-targets": BrandRust,
+  "cargo-registry": Database,
+  "cargo-git": Database,
+  "rust-toolchains": BrandRust,
+  "bun-cache": Database,
+  "gradle-cache": Database,
+  trash: Trash,
+  "mac-trash": Trash,
+  "old-downloads": Download,
 };
 /** "3 days ago", "5 months ago": how long an entry has gone untouched. */
 export function age(seconds: number, now = Date.now()) {

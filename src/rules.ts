@@ -14,6 +14,15 @@ export const recommendedRules: CleanupRule[] = [
   { id: "pycache", label: "Python bytecode", description: "Python recompiles these on import.", pattern: "__pycache__", enabled: true },
   { id: "large-logs", label: "Large log files", description: "Old logs that grew large.", pattern: "*.log", minSize: 10 * MB, enabled: true },
   { id: "noop-work", label: "Old Noop work folders", description: "Temporary agent work folders older than a week.", pattern: "~/.noop/work/*", olderThanDays: 7, enabled: true },
+  { id: "cargo-targets", label: "Shared Cargo build output", description: "Build folders in ~/.cargo/targets, often left by deleted checkouts; cargo rebuilds them.", pattern: "~/.cargo/targets/*", olderThanDays: 7, enabled: true },
+  { id: "cargo-registry", label: "Cargo download cache", description: "Crates and git sources cargo downloads again when needed.", pattern: "~/.cargo/registry/*", enabled: true },
+  { id: "cargo-git", label: "Cargo git checkouts", description: "Git dependencies cargo checks out again when needed.", pattern: "~/.cargo/git/*", enabled: true },
+  { id: "rust-toolchains", label: "Old pinned Rust toolchains", description: "Version-pinned toolchains unused for a month; rustup installs them again on demand.", pattern: "~/.rustup/toolchains/1.*", olderThanDays: 30, enabled: true },
+  { id: "bun-cache", label: "Bun cache", description: "Bun downloads packages again when needed.", pattern: "~/.bun/install/cache", enabled: true },
+  { id: "gradle-cache", label: "Gradle caches", description: "Gradle downloads and rebuilds these when needed.", pattern: "~/.gradle/caches", enabled: true },
+  { id: "trash", label: "Trash", description: "Files you already moved to the Trash.", pattern: "~/.local/share/Trash/*", enabled: true },
+  { id: "mac-trash", label: "Trash (macOS)", description: "Files you already moved to the Trash.", pattern: "~/.Trash/*", enabled: true },
+  { id: "old-downloads", label: "Old downloads", description: "Downloads untouched for three months. Check before removing.", pattern: "~/Downloads/*", olderThanDays: 90, enabled: false },
   { id: "ds-store", label: "Finder metadata", description: "Finder view settings; recreated automatically.", pattern: ".DS_Store", enabled: true },
 ];
 /** The recommendations (with the user's on/off choice) followed by the user's rules. */
@@ -72,7 +81,9 @@ function align(names: string[], parts: string[], at: number, out: Set<number>) {
   } else if (glob(names[0], part)) align(names.slice(1), parts, at + 1, out);
 }
 
-const FOLDER_LIMIT = 20000;
+const FOLDER_LIMIT = 150000;
+const BATCH = 2000;
+const VCS = new Set([".git", ".hg", ".svn", ".jj"]);
 /** Finds the scanned entries matching the enabled rules, largest first, leaving
  * out entries inside another match. Folders are listed a level at a time. */
 export async function findMatches(
@@ -92,6 +103,9 @@ export async function findMatches(
   const parts = active.map((r) => segments(r.pattern, root.path, home));
   const seen = new Set<string>();
   const found = new Map<string, RuleMatch>();
+  /** Folders some rule names, matched or not (too new, too small): build output,
+   * caches, dependencies. Searches at any depth do not walk into them. */
+  const ruled = new Set<string>();
   let pending: Step[] = [];
   const visit = (step: Step) => {
     const key = `${step.rule}:${step.at}:${step.node.path}`;
@@ -99,6 +113,7 @@ export async function findMatches(
     seen.add(key);
     const rule = active[step.rule];
     if (step.at === parts[step.rule].length) {
+      if (step.node.path !== root.path) ruled.add(step.node.path);
       const oldEnough = !rule.olderThanDays || step.node.modified * 1000 < now - rule.olderThanDays * 86_400_000;
       if (step.node.path !== root.path && oldEnough && step.node.size >= (rule.minSize || 0) && !found.has(step.node.path))
         found.set(step.node.path, { ...step.node, rule: rule.id });
@@ -112,24 +127,40 @@ export async function findMatches(
     align(rootNames, parts[rule], 0, starts);
     for (const at of starts) visit({ node: root, rule, at });
   });
+  // Nothing inside a match can be shown, so its folder is not walked; a search at
+  // any depth also stays out of folders another rule names.
+  const skip = (step: Step) => {
+    const deep = parts[step.rule].includes("**");
+    for (let i = step.node.path.length; i > 0; i = step.node.path.lastIndexOf("/", i - 1)) {
+      const path = step.node.path.slice(0, i);
+      if (found.has(path) || (deep && ruled.has(path))) return true;
+    }
+    return false;
+  };
   let listed = 0;
   let truncated = false;
-  while (pending.length) {
-    const steps = pending;
+  while (pending.length && !truncated) {
+    const level = pending.filter((s) => !skip(s));
     pending = [];
-    const paths = [...new Set(steps.map((s) => s.node.path))];
-    if (listed + paths.length > FOLDER_LIMIT) {
-      truncated = true;
-      break;
-    }
-    listed += paths.length;
-    const children = (await scanner.children?.(snapshot.id, paths)) || {};
-    for (const step of steps) {
-      const part = parts[step.rule][step.at];
-      for (const child of children[step.node.path] || []) {
-        if (part === "**") {
-          if (child.directory) visit({ node: child, rule: step.rule, at: step.at });
-        } else if (glob(child.name, part)) visit({ node: child, rule: step.rule, at: step.at + 1 });
+    const folders = [...new Set(level.map((s) => s.node.path))];
+    for (let start = 0; start < folders.length; start += BATCH) {
+      if (listed >= FOLDER_LIMIT) {
+        truncated = true;
+        break;
+      }
+      const batch = folders.slice(start, start + BATCH);
+      listed += batch.length;
+      const children = (await scanner.children?.(snapshot.id, batch)) || {};
+      for (const step of level) {
+        const entries = children[step.node.path];
+        if (!entries) continue;
+        const part = parts[step.rule][step.at];
+        for (const child of entries) {
+          if (part === "**") {
+            if (child.directory && !VCS.has(child.name))
+              visit({ node: child, rule: step.rule, at: step.at });
+          } else if (glob(child.name, part)) visit({ node: child, rule: step.rule, at: step.at + 1 });
+        }
       }
     }
   }
