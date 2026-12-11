@@ -52,6 +52,8 @@ jobs:
           key: desktop-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ext/**/Cargo.lock') }}
       - name: Setup NSH
         uses: native-shell/setup-nsh@v1
+        with:
+          version: nightly
       - name: Rust tests and lint
         run: |
           nsh check
