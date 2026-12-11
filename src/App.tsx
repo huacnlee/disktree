@@ -11,22 +11,11 @@ import {
   batch,
   View,
   Text,
-  Scroll,
   type ViewRef,
 } from "nsh";
-import { AlertDialog, Input, Menu as OptionsMenu } from "nsh/base";
-import { homedir } from "os";
-import { CleanupPanel, SuggestionsPanel } from "./sidebar";
+import { AlertDialog } from "nsh/base";
 import { findMatches, loadRules, saveRules } from "./rules";
-
-import {
-  Menu,
-  isAvailable as desktopAvailable,
-  Window,
-  currentWindow,
-  titleBar,
-} from "nsh/desktop";
-
+import { Menu, isAvailable as desktopAvailable, Window, currentWindow, titleBar } from "nsh/desktop";
 import * as updater from "nsh/updater";
 import { Application } from "nsh/desktop";
 import { collapseBreadcrumbs } from "./breadcrumbs";
@@ -42,45 +31,26 @@ import {
   type RuleMatches,
   mosaic,
   formatSize,
-  kind,
-  sizeStops,
-  sizeColor,
   within,
 } from "./disk";
-
-import {
-  Option,
-  palette as C,
-  finish,
-  Button,
-  MapTile,
-  EmptyMap,
-  MetricControl,
-  AppMark,
-  AccentBorder,
-  iconTint,
-  mono,
-  SectionLabel,
-  TabBar,
-  type SidebarTab,
-} from "./ui";
 import { Icon } from "nsh-icon";
 import {
-  ArrowRight,
-  Check,
-  ChevronLeft,
+  ChartTreemap,
   ChevronRight,
-  InfoCircle,
-  ListCheck,
+  Dots,
+  Folder,
+  FolderUp,
+  Refresh,
   Sparkles,
 } from "nsh-icon-tabler";
-const homeFolder = (() => {
-  try {
-    return homedir();
-  } catch {
-    return "";
-  }
-})();
+import { Button, IconButton, Input, Menu as OptionsMenu, MenuItem, SizeBar, Tabs, motion } from "./ui";
+import { AppMark, EmptyMap, MapTile, SizeLegend } from "./treemap";
+import { CleanupView } from "./cleanup-view";
+import { RulesSheet } from "./rules-sheet";
+import { SelectionPanel } from "./selection-panel";
+import { Inspector } from "./inspector";
+import { home as homeFolder, shortPath } from "./paths";
+
 // Runners built from released NSH 0.6.x (a TSX app with a Rust nshm) still
 // open the main window themselves (window model v1) and predate the built-in
 // update prompt, which landed together with model v2 on main.
@@ -90,16 +60,16 @@ export function App(props: { scanner: Scanner }) {
   if (legacyRuntime) {
     if (desktopAvailable)
       currentWindow().set({
-        title: "Disktree — Disk space explorer",
-        titleBar: { style: "hidden", height: 56 },
+        title: "Disktree",
+        titleBar: { style: "hidden", height: 52 },
       });
     return <Explorer scanner={props.scanner} />;
   }
   return (
     <Window
       id="main"
-      title="Disktree — Disk space explorer"
-      titleBar={{ style: "hidden", height: 56 }}
+      title="Disktree"
+      titleBar={{ style: "hidden", height: 52 }}
       defaultSize={{ width: 1280, height: 850 }}
     >
       {() => <Explorer scanner={props.scanner} />}
@@ -117,7 +87,6 @@ function Explorer(props: { scanner: Scanner }) {
   const current = signal<DiskNode | null>(null);
   const selection = signal<DiskNode | null>(null);
   const path = signal("");
-  let pathField: ViewRef | undefined;
   let filterField: ViewRef | undefined;
 
   let breadcrumbOverflow: ViewRef | undefined;
@@ -219,7 +188,9 @@ function Explorer(props: { scanner: Scanner }) {
   const marked = signal<DiskNode[]>([]);
   const removal = signal<"trash" | "delete" | "empty">("trash");
   const editingPath = signal(false);
-  const tab = signal<SidebarTab>("inspect");
+  const mode = signal<"clean" | "explore">("clean");
+  const panel = signal<"details" | "selected">("details");
+  const rulesOpen = signal(false);
   /** Why each item that stayed in Cleanup could not be removed. */
   const failures = signal(new Map<string, string>());
   const rules = signal<CleanupRule[]>([]);
@@ -259,6 +230,21 @@ function Explorer(props: { scanner: Scanner }) {
     }
     marked.set(next);
   }
+  /** Checks or unchecks recommended entries. */
+  function select(nodes: DiskNode[], on: boolean) {
+    if (busy()) return;
+    if (on) return addToCleanup(nodes);
+    // Unchecking an entry also drops a folder marked in Explore that holds it.
+    const gone = new Set(
+      marked()
+        .filter((m) => nodes.some((n) => n.path === m.path || n.path.startsWith(m.path + "/")))
+        .map((m) => m.path),
+    );
+    batch(() => {
+      marked.set(marked().filter((n) => !gone.has(n.path)));
+      failures.update((f) => new Map([...f].filter(([path]) => !gone.has(path))));
+    });
+  }
   function clearMarked() {
     batch(() => {
       marked.set([]);
@@ -270,7 +256,8 @@ function Explorer(props: { scanner: Scanner }) {
     if (busy() || browseBusy()) return;
     const parent = node.path.slice(0, node.path.lastIndexOf("/")) || "/";
     batch(() => {
-      tab.set("inspect");
+      mode.set("explore");
+      panel.set("details");
       if (parent !== current()?.path) {
         directoryPath.set(parent);
         page.set(0);
@@ -390,7 +377,8 @@ function Explorer(props: { scanner: Scanner }) {
     else void entrance.timing(1, { duration: 680, easing: [0.16, 1, 0.3, 1] });
   });
   effect(() => {
-    tab();
+    panel();
+    mode();
     if (reduceMotion()) {
       panelReveal.set(1);
       return;
@@ -519,9 +507,9 @@ function Explorer(props: { scanner: Scanner }) {
           onSelect: () => toggleMark(node),
         },
         {
-          label: "Show Cleanup (" + marked().length + ")",
+          label: "Show selected (" + marked().length + ")",
           disabled: !marked().length,
-          onSelect: () => tab.set("cleanup"),
+          onSelect: () => panel.set("selected"),
         },
       ],
       point,
@@ -793,23 +781,31 @@ function Explorer(props: { scanner: Scanner }) {
   }
   keymap.bind(
     {
-      "mod+plus": () => zoomMap(zoom() * 1.5),
-      "mod+minus": () => zoomMap(zoom() / 1.5),
-      "mod+0": () => zoomMap(1),
-      "alt+up": up,
-      enter: () => {
-        if (selection()) enter(selection()!);
+      "mod+plus": () => mode() === "explore" && zoomMap(zoom() * 1.5),
+      "mod+minus": () => mode() === "explore" && zoomMap(zoom() / 1.5),
+      "mod+0": () => mode() === "explore" && zoomMap(1),
+      "alt+up": () => {
+        if (mode() === "explore") up();
       },
-      space: markAtPointer,
+      enter: () => {
+        if (mode() === "explore" && selection()) enter(selection()!);
+      },
+      space: () => {
+        if (mode() === "explore") markAtPointer();
+      },
       "mod+r": () => {
         void scan();
       },
+      "mod+1": () => mode.set("clean"),
+      "mod+2": () => mode.set("explore"),
       down: () => {
+        if (mode() !== "explore") return;
         const list = children();
         const i = list.findIndex((n) => n.path === selection()?.path);
         if (list.length) selection.set(list[Math.min(i + 1, list.length - 1)]);
       },
       up: () => {
+        if (mode() !== "explore") return;
         const list = children();
         const i = list.findIndex((n) => n.path === selection()?.path);
         if (list.length) selection.set(list[Math.max(i - 1, 0)]);
@@ -820,9 +816,10 @@ function Explorer(props: { scanner: Scanner }) {
   keymap.bind(
     "escape",
     () => {
+      if (rulesOpen()) return void rulesOpen.set(false);
       if (!busy()) {
         if (optionsOpen()) optionsOpen.set(false);
-        else selection.set(current());
+        else if (mode() === "explore") selection.set(current());
         editingPath.set(false);
         filterField?.blur();
       }
@@ -838,95 +835,84 @@ function Explorer(props: { scanner: Scanner }) {
       updateAvailable.set(!!update);
     })
     .catch(() => {});
+  const scanTotal = () => snapshot()?.root.size || 0;
+  const isMarked = (node: DiskNode) =>
+    marked().some((n) => n.path === node.path || node.path.startsWith(n.path + "/"));
   return (
-    <View style={{ flex: 1, backgroundColor: C.bg, opacity: entrance }}>
+    <View class="flex-1 bg-background" style={{ opacity: entrance }}>
       <View
         desktop={{ windowDrag: true }}
         testID="titlebar"
+        class="h-[52px] flex-row items-center gap-3 border-b border-border bg-sidebar"
         style={{
-          height: 56,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 10,
-          paddingLeft: Math.max(
-            16,
-            (desktopAvailable ? titleBar().left : 0) + 8,
-          ),
-          paddingRight: Math.max(
-            16,
-            (desktopAvailable ? titleBar().right : 0) + 8,
-          ),
-          borderBottomWidth: 1,
-          borderColor: C.line,
-          backgroundColor: "#111113",
-          ...finish,
+          paddingLeft: Math.max(16, (desktopAvailable ? titleBar().left : 0) + 8),
+          paddingRight: Math.max(12, (desktopAvailable ? titleBar().right : 0) + 8),
         }}
       >
-        <AppMark />
-        <Text
-          style={{
-            fontFamily: mono,
-            fontSize: 17,
-            fontWeight: "600",
-            letterSpacing: -0.5,
-            color: C.text,
-          }}
-        >
-          disktree
-        </Text>
-        <View style={{ flex: 1 }} />
-        <Button
-          label="Edit folder path"
-          icon="edit"
-          disabled={busy()}
-          action={() => {
-            draftPath.set(path());
-            editingPath.update((v) => !v);
-          }}
+        <View class="flex-row items-center gap-2">
+          <AppMark />
+          <Text class="text-sm font-semibold text-foreground">Disktree</Text>
+        </View>
+        <View class="w-2" />
+        <Tabs
+          label="View"
+          value={mode()}
+          change={(m) => mode.set(m)}
+          items={[
+            { key: "clean", label: "Clean up", icon: Sparkles },
+            { key: "explore", label: "Explore", icon: ChartTreemap },
+          ]}
         />
-        <Button
+        <View class="flex-1" />
+        <If when={!editingPath()}>
+          <View
+            desktop={{ windowDrag: false }}
+            role="button"
+            accessibilityLabel="Change folder"
+            accessibilityState={{ disabled: busy() }}
+            onPress={() => {
+              draftPath.set(path());
+              editingPath.set(true);
+            }}
+            class="h-8 max-w-[360px] flex-row items-center gap-2 rounded-(--radius-control) border border-border px-2.5 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Icon icon={Folder} size={14} strokeWidth={1.75} class="text-muted-foreground" />
+            <Text class="font-mono text-xs text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", flexShrink: 1 }}>
+              {path() ? shortPath(path()) : "Choose a folder"}
+            </Text>
+          </View>
+        </If>
+        <If when={editingPath()}>
+          <Input
+            label="Folder path"
+            mono
+            autoFocus
+            class="w-[360px]"
+            value={draftPath()}
+            change={(v) => draftPath.set(v)}
+            submit={() => {
+              editingPath.set(false);
+              void scan(draftPath());
+            }}
+          />
+        </If>
+        <IconButton
+          icon={Refresh}
           label="Scan folder"
-          icon="scan"
+          shortcut="⌘R"
           disabled={busy()}
           action={() => {
             const target = editingPath() ? draftPath() : path();
             editingPath.set(false);
             void scan(target);
           }}
-          active
-        />
-        <Button
-          label="Parent folder"
-          icon="parent"
-          disabled={busy() || browseBusy() || current()?.path === "/"}
-          action={up}
-        />
-        <MetricControl
-          value={metric()}
-          change={(value) =>
-            batch(() => {
-              metric.set(value);
-              page.set(0);
-            })
-          }
         />
         <OptionsMenu
           open={optionsOpen()}
-          onOpenChange={(e) => optionsOpen.set(e.open)}
-          placement="bottom"
-          align="end"
-          offset={6}
-          popupStyle={{
-            minWidth: 190,
-            padding: 4,
-            backgroundColor: C.panel,
-            borderWidth: 1,
-            borderColor: C.line,
-            borderRadius: 6,
-          }}
-          trigger={<Button label="View options" icon="options" />}
+          change={(open) => optionsOpen.set(open)}
+          trigger={<IconButton icon={Dots} label="View options" action={() => optionsOpen.set(true)} />}
         >
-          <Option
+          <MenuItem
             label="Show hidden files"
             checked={hidden()}
             action={() =>
@@ -938,722 +924,226 @@ function Explorer(props: { scanner: Scanner }) {
           />
           <Each of={[1, 2, 3]}>
             {(n) => (
-              <Option
-                label={n() + " level" + (n() === 1 ? "" : "s")}
+              <MenuItem
+                label={n() + " level" + (n() === 1 ? "" : "s") + " in the map"}
                 checked={levels() === n()}
                 action={() => levels.set(n())}
               />
             )}
           </Each>
-          <Option label="Check for updates…" action={showUpdates} />
-          <Option
-            label="Empty Trash…"
-            disabled={busy() || browseBusy()}
-            action={() => void confirmRemoval("empty")}
-          />
+          <MenuItem label="Cleanup rules…" action={() => rulesOpen.set(true)} />
+          <MenuItem label="Empty Trash…" disabled={busy() || browseBusy()} action={() => void confirmRemoval("empty")} />
+          <MenuItem label="Check for updates…" action={showUpdates} />
         </OptionsMenu>
       </View>
-      <View
-        style={{
-          height: 2,
-          overflow: "hidden",
-          backgroundColor: busy() ? C.line : "transparent",
-        }}
-      >
+      <View class={`h-0.5 overflow-hidden ${busy() ? "bg-secondary" : ""}`}>
         <If when={busy()}>
           <View
+            class="h-0.5 bg-primary"
             style={{
-              height: 2,
               width: reduceMotion() ? "100%" : "28%",
-              backgroundColor: C.amber,
-              transform: [
-                {
-                  translateX: sweep.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [-300, 1500],
-                  }),
-                },
-              ],
+              transform: [{ translateX: sweep.interpolate({ inputRange: [0, 1], outputRange: [-300, 1500] }) }],
             }}
           />
         </If>
       </View>
-      <View style={{ flex: 1, flexDirection: "row", minHeight: 150 }}>
-        <View style={{ flex: 1, padding: 10, gap: 7 }}>
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-              height: 28,
-            }}
-          >
-            <View
-              desktop={{ windowDrag: false }}
-              style={{ flex: 1, minWidth: 80, overflow: "hidden" }}
-              onLayout={(e) => crumbViewport.set(e.bounds.size.width)}
-            >
-              <If when={!editingPath()}>
+      <View class="flex-1 flex-row" style={{ minHeight: 150 }}>
+        <View class="flex-1">
+          <If when={mode() === "clean"}>
+            <CleanupView
+              result={suggestions()}
+              searching={searching()}
+              scanned={!!snapshot()}
+              scanning={busy() && !!scanProgress()}
+              root={snapshot()?.root.path || path()}
+              rules={rules()}
+              selected={isMarked}
+              select={select}
+              reveal={reveal}
+              refresh={() => void suggest()}
+              editRules={() => rulesOpen.set(true)}
+            />
+          </If>
+          <If when={mode() === "explore"}>
+            <View class="flex-1 gap-2 p-3">
+              <View class="h-8 flex-row items-center gap-2">
                 <View
+                  desktop={{ windowDrag: false }}
+                  class="flex-1 flex-row items-center overflow-hidden"
+                  style={{ minWidth: 80 }}
+                  onLayout={(e) => crumbViewport.set(e.bounds.size.width)}
                   testID="breadcrumbs"
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 3,
-                    overflow: "hidden",
-                  }}
                 >
-                  <View
-                    desktop={{ windowDrag: false }}
-                    role="button"
-                    accessibilityLabel="Go to /"
-                    accessibilityState={{
-                      disabled: busy() || browseBusy() || path() === "/",
-                    }}
-                    onPress={() => navigate("/")}
-                    class="hover:brightness-125"
-                    style={{ padding: 6, flexShrink: 0, cursor: "pointer" }}
-                  >
-                    <Text
-                      style={{
-                        fontFamily: mono,
-                        fontSize: 12,
-                        color: path() === "/" ? C.text : C.amber,
-                      }}
-                    >
-                      /
-                    </Text>
-                  </View>
+                  <Crumb label="/" target="/" current={path() === "/"} busy={busy() || browseBusy()} go={navigate} />
                   <If when={collapsedCrumbs().hidden.length > 0}>
-                    <Icon
-                      icon={ChevronRight}
-                      size={12}
-                      style={{ pointerEvents: "none", flexShrink: 0 }}
-                      class={iconTint(C.muted)}
-                    />
+                    <Icon icon={ChevronRight} size={12} class="text-muted-foreground" />
                     <View
                       ref={(node) => {
                         breadcrumbOverflow = node;
                       }}
-                      desktop={{ windowDrag: false }}
                       role="button"
                       accessibilityLabel="Show hidden path segments"
-                      accessibilityState={{ disabled: busy() || browseBusy() }}
                       onPress={() => void showBreadcrumbs()}
-                      class="hover:brightness-125"
-                      style={{
-                        paddingHorizontal: 6,
-                        paddingVertical: 4,
-                        borderRadius: 3,
-                        flexShrink: 0,
-                        cursor: "pointer",
-                      }}
+                      class="rounded-sm px-1.5 py-1 hover:bg-accent"
                     >
-                      <Text
-                        style={{
-                          fontFamily: mono,
-                          fontSize: 14,
-                          color: C.amber,
-                        }}
-                      >
-                        …
-                      </Text>
+                      <Text class="text-xs text-muted-foreground">…</Text>
                     </View>
                   </If>
                   <Each of={collapsedCrumbs().tail}>
                     {(n) => (
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 3,
-                          flexShrink: 1,
-                          minWidth: 0,
-                        }}
-                      >
-                        <Icon
-                          icon={ChevronRight}
-                          size={12}
-                          style={{ pointerEvents: "none", flexShrink: 0 }}
-                          class={iconTint(C.muted)}
+                      <View class="flex-row items-center" style={{ flexShrink: 1, minWidth: 0 }}>
+                        <Icon icon={ChevronRight} size={12} class="text-muted-foreground" />
+                        <Crumb
+                          label={n().name}
+                          target={n().path}
+                          current={n().path === current()?.path}
+                          busy={busy() || browseBusy()}
+                          go={navigate}
                         />
-                        <View
-                          desktop={{ windowDrag: false }}
-                          role="button"
-                          accessibilityLabel={`Go to ${n().path}`}
-                          accessibilityState={{
-                            disabled:
-                              busy() ||
-                              browseBusy() ||
-                              n().path === current()?.path,
-                          }}
-                          onPress={() => {
-                            if (n().path !== current()?.path)
-                              navigate(n().path);
-                          }}
-                          class="hover:brightness-125"
-                          style={{
-                            padding: 6,
-                            borderRadius: 3,
-                            flexShrink: 1,
-                            minWidth: 0,
-                            cursor:
-                              n().path === current()?.path
-                                ? "default"
-                                : "pointer",
-                          }}
-                        >
-                          <Text
-                            style={{
-                              pointerEvents: "none",
-                              numberOfLines: 1,
-                              textOverflow: "ellipsis-middle",
-                              fontFamily: mono,
-                              fontSize: 12,
-                              maxWidth: 180,
-                              flexShrink: 1,
-                              color:
-                                n().path === current()?.path ? C.text : C.amber,
-                            }}
-                          >
-                            {n().name}
-                          </Text>
-                        </View>
                       </View>
                     )}
                   </Each>
                 </View>
-              </If>
-              <If when={editingPath()}>
-                <Input
-                  ref={(node) => {
-                    pathField = node;
-                    node.focus();
-                  }}
-                  accessibilityLabel="Folder path"
-                  value={draftPath()}
-                  onChange={({ value: v }) => draftPath.set(v)}
-                  onSubmit={() => {
-                    editingPath.set(false);
-                    void scan(draftPath());
-                  }}
-                  autoCorrect={false}
-                  autoCapitalize="none"
-                  style={{
-                    fontFamily: mono,
-                    color: C.text,
-                    fontSize: 12,
-                    padding: 8,
-                    backgroundColor: "#09090b",
-                  }}
+                <IconButton
+                  icon={FolderUp}
+                  label="Parent folder"
+                  shortcut="⌥↑"
+                  disabled={busy() || browseBusy() || current()?.path === "/"}
+                  action={up}
                 />
-              </If>
-            </View>
-            <Text style={{ fontFamily: mono, fontSize: 11, color: C.muted }}>
-              {current()
-                ? `${formatSize(current()!.size)} · ${current()!.files.toLocaleString()} files`
-                : ""}
-              {browseBusy() ? " · Loading…" : ""}
-            </Text>
-            <Input
-              accessibilityLabel="Filter names"
-              ref={(node) => {
-                filterField = node;
-              }}
-              value={query()}
-              onChange={({ value: v }) =>
-                batch(() => {
-                  query.set(v);
-                  page.set(0);
-                })
-              }
-              placeholder="Filter names…"
-              style={{
-                placeholderColor: C.muted,
-                fontFamily: mono,
-                width: 130,
-                fontSize: 11,
-                color: C.text,
-                padding: 6,
-                backgroundColor: "#18181c",
-                borderRadius: 4,
-              }}
-            />
-          </View>
-          <Scroll horizontal style={{ height: 20, flexGrow: 0, flexShrink: 0 }}>
-            <View
-              style={{ flexDirection: "row", gap: 13, alignItems: "center" }}
-            >
-              <Each of={sizeStops}>
-                {(category) => (
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 4,
-                    }}
-                  >
-                    <View
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: 1,
-                        backgroundColor: category().color,
-                      }}
-                    />
-                    <Text
-                      style={{ fontFamily: mono, fontSize: 10, color: C.muted }}
-                    >
-                      {category().label}
-                    </Text>
-                  </View>
-                )}
-              </Each>
-            </View>
-          </Scroll>
-          <View
-            testID="treemap"
-            class="hover:opacity-100"
-            onMouseEnter={() => {
-              pointerInMap.set(true);
-              pathField?.blur();
-              filterField?.blur();
-            }}
-            onMouseLeave={() => {
-              pointerInMap.set(false);
-              hovered.set(new Map());
-            }}
-            pinch={{ scale: cameraScale }}
-            pan={{ x: cameraX, y: cameraY }}
-            onPinchEnd={() => {
-              void cameraScale.getValue().then(endPinch);
-            }}
-            onLayout={(e) =>
-              frame.set({
-                width: e.bounds.size.width,
-                height: e.bounds.size.height,
-              })
-            }
-            style={{
-              flex: 1,
-              overflow: "hidden",
-              backgroundColor: "#050506",
-              borderRadius: 6,
-            }}
-          >
-            <View
-              style={{
-                width: frame().width,
-                height: frame().height,
-                transform: cameraTransform(),
-              }}
-            >
-              <Each of={tiles()} key={(tile) => tile.node.path}>
-                {(tile) => (
-                  <MapTile
-                    tile={tile()}
-                    selected={selection()?.path === tile().node.path}
-                    marked={marked().some(
-                      (n) =>
-                        n.path === tile().node.path ||
-                        tile().node.path.startsWith(n.path + "/"),
-                    )}
-                    dimmed={
-                      !!selection() &&
-                      selection()?.path !== current()?.path &&
-                      selection()?.path !== tile().node.path
-                    }
-                    metric={listingMetric()}
-                    levels={detailLevels()}
-                    zoom={zoom()}
-                    hover={() => hoverNode(tile().node, true)}
-                    leave={() => hoverNode(tile().node, false)}
-                    choose={() => selectOrEnter(tile().node)}
-                    open={() => enter(tile().node)}
-                    context={(e) => contextMenu(tile().node, e.pagePosition)}
-                  />
-                )}
-              </Each>
-            </View>
-            <If when={!tiles().length}>
-              <View
-                style={{
-                  pointerEvents: "none",
-                  position: "absolute",
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  bottom: 0,
-                }}
-              >
-                <EmptyMap progress={scanProgress()} seconds={scanSeconds()} />
+                <Tabs
+                  label="Measure"
+                  value={metric()}
+                  change={(value) =>
+                    batch(() => {
+                      metric.set(value);
+                      page.set(0);
+                    })
+                  }
+                  items={[
+                    { key: "size", label: "Disk size" },
+                    { key: "apparent", label: "Apparent" },
+                    { key: "files", label: "Files" },
+                  ]}
+                />
+                <Input
+                  label="Filter names"
+                  placeholder="Filter"
+                  size="sm"
+                  class="w-36"
+                  ref={(node) => {
+                    filterField = node;
+                  }}
+                  value={query()}
+                  change={(v) =>
+                    batch(() => {
+                      query.set(v);
+                      page.set(0);
+                    })
+                  }
+                />
               </View>
-            </If>
-            <AccentBorder radius={3} />
-          </View>
+              <View
+                testID="treemap"
+                class="flex-1 overflow-hidden rounded-(--radius) border border-border bg-canvas"
+                onMouseEnter={() => {
+                  pointerInMap.set(true);
+                  filterField?.blur();
+                }}
+                onMouseLeave={() => {
+                  pointerInMap.set(false);
+                  hovered.set(new Map());
+                }}
+                pinch={{ scale: cameraScale }}
+                pan={{ x: cameraX, y: cameraY }}
+                onPinchEnd={() => {
+                  void cameraScale.getValue().then(endPinch);
+                }}
+                onLayout={(e) => frame.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
+              >
+                <View style={{ width: frame().width, height: frame().height, transform: cameraTransform() }}>
+                  <Each of={tiles()} key={(tile) => tile.node.path}>
+                    {(tile) => (
+                      <MapTile
+                        tile={tile()}
+                        selected={selection()?.path === tile().node.path}
+                        marked={isMarked(tile().node)}
+                        metric={listingMetric()}
+                        levels={detailLevels()}
+                        zoom={zoom()}
+                        hover={() => hoverNode(tile().node, true)}
+                        leave={() => hoverNode(tile().node, false)}
+                        choose={() => selectOrEnter(tile().node)}
+                        open={() => enter(tile().node)}
+                        context={(e) => contextMenu(tile().node, e.pagePosition)}
+                      />
+                    )}
+                  </Each>
+                </View>
+                <If when={!tiles().length}>
+                  <View class="absolute inset-0" style={{ pointerEvents: "none" }}>
+                    <EmptyMap progress={scanProgress()} seconds={scanSeconds()} />
+                  </View>
+                </If>
+              </View>
+              <View class="h-5 flex-row items-center">
+                <SizeLegend />
+                <View class="flex-1" />
+                <Text class="font-mono text-[11px] text-muted-foreground">
+                  {current() ? `${formatSize(current()!.size)} · ${current()!.files.toLocaleString()} files` : ""}
+                  {browseBusy() ? " · Loading…" : ""}
+                </Text>
+              </View>
+            </View>
+          </If>
         </View>
-        <View
-          style={{
-            width: 340,
-            flexShrink: 0,
-            backgroundColor: C.panel,
-            borderLeftWidth: 1,
-            borderColor: C.line,
-          }}
-        >
-          <TabBar
-            value={tab()}
-            change={(t) => tab.set(t)}
-            tabs={[
-              { key: "inspect", label: "Inspect", icon: InfoCircle },
-              { key: "cleanup", label: "Cleanup", icon: ListCheck, count: marked().length },
-              { key: "suggestions", label: "Suggestions", icon: Sparkles, count: suggestions()?.matches.length },
-            ]}
-          />
+        <View class="w-[340px] border-l border-border bg-sidebar" style={{ flexShrink: 0 }}>
+          <If when={mode() === "explore"}>
+            <Tabs
+              label="Panel"
+              look="underline"
+              value={panel()}
+              change={(p) => panel.set(p)}
+              items={[
+                { key: "details", label: "Details" },
+                { key: "selected", label: "Selected", count: marked().length },
+              ]}
+            />
+          </If>
           <View
+            class="flex-1"
             style={{
-              flex: 1,
               opacity: panelReveal,
-              transform: [
-                {
-                  translateX: panelReveal.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [8, 0],
-                  }),
-                },
-              ],
+              transform: [{ translateX: panelReveal.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }],
             }}
           >
-            <If when={tab() === "inspect"}>
-          <Scroll style={{ flex: 1 }}>
-            <View style={{ padding: 16, gap: 12 }}>
-              <SectionLabel
-                text={selection()?.path === current()?.path ? "FOLDER" : "SELECTION"}
+            <If when={mode() === "explore" && panel() === "details"}>
+              <Inspector
+                selection={selection()}
+                current={current()}
+                listing={listing()}
+                scanTotal={scanTotal()}
+                metric={listingMetric()}
+                marked={isMarked}
+                busy={busy() || browseBusy()}
+                query={query()}
+                page={page()}
+                back={() => selection.set(current())}
+                open={enter}
+                toggleMark={toggleMark}
+                choose={selectOrEnter}
+                hover={hoverNode}
+                context={contextMenu}
+                changePage={changePage}
               />
-              <If when={selection()}>
-                <If when={selection()?.path !== current()?.path}>
-                  <Button
-                    label="Back to contents"
-                    action={() => selection.set(current())}
-                  />
-                </If>
-                <View
-                  style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
-                >
-                  <View
-                    style={{
-                      width: 3,
-                      height: 19,
-                      backgroundColor: selection()
-                        ? sizeColor(selection()!.size)
-                        : C.amber,
-                    }}
-                  />
-                  <Text
-                    style={{
-                      fontFamily: mono,
-                      fontSize: 20,
-                      fontWeight: "600",
-                      color: C.text,
-                      flex: 1,
-                      numberOfLines: 1,
-                    }}
-                  >
-                    {selection()?.name || "Nothing selected"}
-                  </Text>
-                </View>
-                <Text
-                  style={{ fontFamily: mono, fontSize: 11, color: C.muted }}
-                >
-                  {selection()?.path || "Select a tile to inspect it."}
-                </Text>
-                <Text
-                  style={{
-                    fontFamily: mono,
-                    fontSize: 38,
-                    fontWeight: "500",
-                    letterSpacing: -1,
-                    color: "#e8e8ed",
-                    fontVariant: ["tabular-nums"],
-                  }}
-                >
-                  {listingMetric() === "files"
-                    ? selection()?.files
-                    : formatSize(selection()?.[listingMetric()] || 0)}
-                </Text>
-                <View
-                  style={{
-                    height: 4,
-                    backgroundColor: "#26262b",
-                    borderRadius: 2,
-                  }}
-                >
-                  <View
-                    style={{
-                      height: 4,
-                      width: `${(100 * (selection()?.size || 0)) / (snapshot()?.root.size || 1)}%`,
-                      backgroundColor: selection()
-                        ? sizeColor(selection()!.size)
-                        : C.amber,
-                      borderRadius: 2,
-                    }}
-                  />
-                </View>
-                <View style={{ flexDirection: "row", gap: 16 }}>
-                  <View style={{ flex: 1, gap: 5 }}>
-                    <Text
-                      style={{ fontFamily: mono, fontSize: 10, color: C.muted }}
-                    >
-                      OF SCAN
-                    </Text>
-                    <Text
-                      style={{ fontFamily: mono, fontSize: 15, color: C.text }}
-                    >
-                      {(
-                        ((selection()?.size || 0) /
-                          (snapshot()?.root.size || 1)) *
-                        100
-                      ).toFixed(1)}
-                      %
-                    </Text>
-                  </View>
-                  <View style={{ flex: 1, gap: 5 }}>
-                    <Text
-                      style={{ fontFamily: mono, fontSize: 10, color: C.muted }}
-                    >
-                      FILES
-                    </Text>
-                    <Text
-                      style={{ fontFamily: mono, fontSize: 15, color: C.text }}
-                    >
-                      {(selection()?.files || 0).toLocaleString()}
-                    </Text>
-                  </View>
-                </View>
-                <View style={{ flexDirection: "row", gap: 16 }}>
-                  <View style={{ flex: 1, gap: 5 }}>
-                    <Text
-                      style={{ fontFamily: mono, fontSize: 10, color: C.muted }}
-                    >
-                      MODIFIED
-                    </Text>
-                    <Text
-                      style={{ fontFamily: mono, fontSize: 12, color: C.text }}
-                    >
-                      {selection()
-                        ? new Date(
-                            selection()!.modified * 1000,
-                          ).toLocaleDateString()
-                        : "—"}
-                    </Text>
-                  </View>
-                  <View style={{ flex: 1, gap: 5 }}>
-                    <Text
-                      style={{ fontFamily: mono, fontSize: 10, color: C.muted }}
-                    >
-                      {selection()?.path === current()?.path
-                        ? "LARGEST"
-                        : "KIND"}
-                    </Text>
-                    <Text
-                      style={{ fontFamily: mono, fontSize: 12, color: C.text }}
-                    >
-                      {selection()?.path === current()?.path
-                        ? children()[0]?.name || "—"
-                        : kind(selection()!).label}
-                    </Text>
-                  </View>
-                </View>
-                <If when={selection()?.path !== current()?.path}>
-                  <View style={{ flexDirection: "row", gap: 6 }}>
-                    <Button
-                      label="Open folder"
-                      disabled={
-                        !selection()?.directory || busy() || browseBusy()
-                      }
-                      action={() => {
-                        if (selection()) enter(selection()!);
-                      }}
-                    />
-                    <Button
-                      label={
-                        marked().some((n) => n.path === selection()?.path)
-                          ? "Unmark"
-                          : "Mark"
-                      }
-                      action={() => toggleMark(selection())}
-                    />
-                  </View>
-                </If>
-              </If>
-              <View style={{ height: 1, backgroundColor: C.line }} />
-              <If when={selection()?.path === current()?.path}>
-                <View
-                  style={{ flexDirection: "row", alignItems: "center", gap: 5 }}
-                >
-                  <Text
-                    style={{
-                      fontFamily: mono,
-                      flex: 1,
-                      fontSize: 10,
-                      letterSpacing: 0.8,
-                      color: C.muted,
-                    }}
-                  >
-                    CONTENTS · {listing()?.count || 0} ITEMS
-                  </Text>
-                  <Text
-                    style={{ fontFamily: mono, fontSize: 10, color: C.muted }}
-                  >
-                    {listing()?.count
-                      ? `${listing()!.offset + 1}–${Math.min(listing()!.offset + listing()!.pageSize, listing()!.count)}`
-                      : ""}
-                  </Text>
-                </View>
-                <If
-                  when={(listing()?.count || 0) > (listing()?.pageSize || 80)}
-                >
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      justifyContent: "space-between",
-                    }}
-                  >
-                    <Button
-                      label="Previous"
-                      leading={ChevronLeft}
-                      disabled={page() === 0 || browseBusy()}
-                      action={() =>
-                        changePage(page() - (listing()?.pageSize || 80))
-                      }
-                    />
-                    <Button
-                      label="Next"
-                      trailing={ChevronRight}
-                      disabled={
-                        browseBusy() ||
-                        (listing()?.offset || 0) +
-                          (listing()?.pageSize || 80) >=
-                          (listing()?.count || 0)
-                      }
-                      action={() => {
-                        const v = listing();
-                        if (v && v.offset + v.pageSize < v.count)
-                          changePage(v.offset + v.pageSize);
-                      }}
-                    />
-                  </View>
-                </If>
-                <If when={!children().length}>
-                  <Text style={{ color: C.muted, fontFamily: mono }}>
-                    {busy()
-                      ? "Scanning…"
-                      : query()
-                        ? "No names match “" + query() + "”"
-                        : "This folder is empty"}
-                  </Text>
-                </If>
-                <Each of={children()} key={(node) => node.path}>
-                  {(node) => (
-                    <View
-                      role="button"
-                      accessibilityLabel={"Select " + node().name}
-                      onContextMenu={(e) => contextMenu(node(), e.pagePosition)}
-                      onMouseEnter={() => hoverNode(node(), true)}
-                      onMouseLeave={() => hoverNode(node(), false)}
-                      onPress={() => selectOrEnter(node())}
-                      class="hover:brightness-125"
-                      style={{
-                        paddingVertical: 7,
-                        gap: 5,
-                        cursor: "pointer",
-                        borderBottomWidth: 1,
-                        borderColor: "#242428",
-                      }}
-                    >
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          gap: 6,
-                          alignItems: "center",
-                        }}
-                      >
-                        <View
-                          style={{
-                            width: 3,
-                            height: 13,
-                            backgroundColor: sizeColor(node().size),
-                          }}
-                        />
-                        <If
-                          when={marked().some((n) => n.path === node().path)}
-                        >
-                          <Icon
-                            icon={Check}
-                            size={12}
-                            class={iconTint(
-                              selection()?.path === node().path
-                                ? C.amber
-                                : C.text,
-                            )}
-                          />
-                        </If>
-                        <If when={node().directory}>
-                          <Icon
-                            icon={ChevronRight}
-                            size={12}
-                            class={iconTint(C.muted)}
-                          />
-                        </If>
-                        <Text
-                          style={{
-                            numberOfLines: 1,
-                            fontFamily: mono,
-                            flex: 1,
-                            fontSize: 11,
-                            color:
-                              selection()?.path === node().path
-                                ? C.amber
-                                : C.text,
-                          }}
-                        >
-                          {node().name}
-                        </Text>
-                        <Text
-                          style={{
-                            fontFamily: mono,
-                            fontSize: 10,
-                            color: C.muted,
-                          }}
-                        >
-                          {listingMetric() === "files"
-                            ? String(node().files)
-                            : formatSize(node()[listingMetric()])}
-                        </Text>
-                      </View>
-                      <View style={{ height: 2, backgroundColor: "#101012" }}>
-                        <View
-                          style={{
-                            height: 2,
-                            width: `${(100 * node()[listingMetric()]) / (current()?.[listingMetric()] || 1)}%`,
-                            backgroundColor: sizeColor(node().size),
-                          }}
-                        />
-                      </View>
-                    </View>
-                  )}
-                </Each>
-              </If>
-            </View>
-          </Scroll>
             </If>
-            <If when={tab() === "cleanup"}>
-              <CleanupPanel
+            <If when={mode() === "clean" || panel() === "selected"}>
+              <SelectionPanel
                 items={marked()}
                 failures={failures()}
                 busy={busy() || browseBusy()}
                 progress={removalStatus()}
-                remove={(node) => toggleMark(node)}
+                remove={(node) => select([node], false)}
                 clear={clearMarked}
                 clearFailed={() => {
                   const failed = failures();
@@ -1664,159 +1154,67 @@ function Explorer(props: { scanner: Scanner }) {
                 }}
                 trash={() => void confirmRemoval("trash")}
                 erase={() => void confirmRemoval("delete")}
-                select={reveal}
+                show={reveal}
               />
             </If>
-            <If when={tab() === "suggestions"}>
-              <SuggestionsPanel
-                rules={rules()}
-                result={suggestions()}
-                searching={searching()}
-                scanned={!!snapshot()}
-                queued={new Set(marked().map((n) => n.path))}
-                toggleRule={(id, on) =>
-                  updateRules(rules().map((r) => (r.id === id ? { ...r, enabled: on } : r)))
-                }
-                addRule={(rule) => updateRules([...rules(), rule])}
-                deleteRule={(id) => updateRules(rules().filter((r) => r.id !== id))}
-                add={addToCleanup}
-                refresh={() => void suggest()}
-                select={reveal}
-              />
-            </If>
-          </View>
-
-          <View
-            style={{
-              padding: 16,
-              gap: 9,
-              borderTopWidth: 1,
-              borderColor: C.line,
-              backgroundColor: "#141416",
-              ...finish,
-            }}
-          >
-            <Text
-              style={{
-                fontFamily: mono,
-                fontSize: 10,
-                letterSpacing: 1,
-                color: C.muted,
-              }}
-            >
-              DISK SPACE
-            </Text>
-            <Text
-              style={{
-                fontFamily: mono,
-                fontSize: 25,
-                fontWeight: "500",
-                color: C.text,
-                fontVariant: ["tabular-nums"],
-              }}
-            >
-              {snapshot() ? formatSize(snapshot()!.free) : "—"}
-              <Text style={{ fontFamily: mono, fontSize: 12, color: C.muted }}>
-                {" "}
-                free
-              </Text>
-            </Text>
-            <View
-              style={{ height: 5, backgroundColor: "#28282d", borderRadius: 2 }}
-            >
-              <View
-                style={{
-                  height: 5,
-                  width: `${snapshot() ? 100 * (1 - snapshot()!.free / snapshot()!.total) : 0}%`,
-                  backgroundColor: "#56b675",
-                  borderRadius: 2,
-                }}
-              />
-            </View>
-            <View
-              style={{ flexDirection: "row", justifyContent: "space-between" }}
-            >
-              <Text style={{ fontFamily: mono, fontSize: 10, color: C.muted }}>
-                {snapshot()
-                  ? `${formatSize(snapshot()!.total - snapshot()!.free)} used`
-                  : ""}
-              </Text>
-              <Text style={{ fontFamily: mono, fontSize: 10, color: C.muted }}>
-                {snapshot() ? `${formatSize(snapshot()!.total)} total` : ""}
-              </Text>
-            </View>
           </View>
         </View>
       </View>
-      <View
-        testID="statusbar"
-        style={{
-          flexDirection: "row",
-          gap: 16,
-          alignItems: "center",
-          paddingHorizontal: 12,
-          height: 28,
-          flexShrink: 0,
-          borderTopWidth: 1,
-          borderColor: C.line,
-          backgroundColor: "#101012",
-        }}
-      >
+      <View testID="statusbar" class="h-7 flex-row items-center gap-3 border-t border-border bg-sidebar px-3" style={{ flexShrink: 0 }}>
         <If when={updateAvailable()}>
-          <Button label="Update available" action={showUpdates} />
+          <Button label="Update available" size="sm" variant="ghost" action={showUpdates} />
         </If>
         <If when={scanProgress()}>
-          <View
-            testID="scan-progress"
-            style={{
-              flex: 1,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 12,
-            }}
-          >
-            <Text style={{ fontFamily: mono, fontSize: 10, color: C.amber }}>
-              Scanning folders · ~{scanProgress()!.percent}%
-            </Text>
-            <Text
-              style={{
-                fontFamily: mono,
-                fontSize: 10,
-                color: C.muted,
-                numberOfLines: 1,
-                flex: 1,
-              }}
-            >
-              {scanProgress()!.directories} folders · {scanProgress()!.files}{" "}
-              files · {formatSize(scanProgress()!.bytes)} found ·{" "}
-              {scanSeconds()}s elapsed
+          <View testID="scan-progress" class="flex-1 flex-row items-center gap-3">
+            <Text class="text-[11px] text-primary">Scanning folders · ~{scanProgress()!.percent}%</Text>
+            <Text class="flex-1 font-mono text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              {scanProgress()!.directories.toLocaleString()} folders · {scanProgress()!.files.toLocaleString()} files ·{" "}
+              {formatSize(scanProgress()!.bytes)} · {scanSeconds()}s
             </Text>
           </View>
         </If>
         <If when={removalProgress()}>
-          <Text style={{ fontFamily: mono, color: C.muted, fontSize: 10 }}>
-            {removalStatus()}
-          </Text>
+          <Text class="flex-1 font-mono text-[11px] text-muted-foreground">{removalStatus()}</Text>
         </If>
         <If when={!scanProgress() && !removalProgress()}>
-          <Text style={{ fontFamily: mono, fontSize: 10, color: C.muted }}>
-            Pinch / ⌘± Zoom ⌘0 Fit Click selected Enter Space Mark ⌥↑ Parent ⌘R
-            Rescan
-          </Text>
-          <Text
-            style={{
-              numberOfLines: 1,
-              fontFamily: mono,
-              flex: 1,
-              fontSize: 10,
-              color: "#85858f",
-              textAlign: "right",
-            }}
-          >
+          <Text class="flex-1 text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
             {message()}
           </Text>
         </If>
+        <If when={!!snapshot()}>
+          <View class="flex-row items-center gap-2">
+            <Text class="font-mono text-[11px] text-muted-foreground">{formatSize(snapshot()!.free)} free</Text>
+            <View class="w-20">
+              <SizeBar fraction={1 - snapshot()!.free / (snapshot()!.total || 1)} tone="muted" height={1} />
+            </View>
+          </View>
+        </If>
       </View>
+      <RulesSheet open={rulesOpen()} change={(open) => rulesOpen.set(open)} rules={rules()} update={updateRules} />
+    </View>
+  );
+}
+
+/** One breadcrumb: a folder on the way to the open one. */
+function Crumb(p: { label: string; target: string; current: boolean; busy?: boolean; go: (path: string) => void }) {
+  return (
+    <View
+      desktop={{ windowDrag: false }}
+      role="button"
+      accessibilityLabel={`Go to ${p.target}`}
+      accessibilityState={{ disabled: p.current || p.busy }}
+      onPress={() => {
+        if (!p.current) p.go(p.target);
+      }}
+      class="rounded-sm px-1.5 py-1 hover:bg-accent"
+      style={{ flexShrink: 1, minWidth: 0 }}
+    >
+      <Text
+        class={`text-xs ${p.current ? "font-medium text-foreground" : "text-muted-foreground"}`}
+        style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", maxWidth: 180 }}
+      >
+        {p.label}
+      </Text>
     </View>
   );
 }

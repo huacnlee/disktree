@@ -264,6 +264,8 @@ export interface CleanupRule {
   id: string;
   /** What it finds, as the list's group title ("Rust build output"). */
   label: string;
+  /** One line on what it finds and why it is safe to remove. */
+  description?: string;
   /** One of Disktree's recommendations; the user can turn it off, not delete it. */
   builtin?: boolean;
   /** `~/.noop/work/*`, `node_modules` (any depth), `build/**` (below the scan). */

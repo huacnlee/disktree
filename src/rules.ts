@@ -5,16 +5,16 @@ const KEY = "cleanup-rules";
 const MB = 1024 ** 2;
 /** Common junk, on by default. Every match is still reviewed before removal. */
 export const recommendedRules: CleanupRule[] = [
-  { id: "user-cache", label: "App caches", pattern: "~/.cache/*", enabled: true },
-  { id: "mac-cache", label: "App caches (macOS)", pattern: "~/Library/Caches/*", enabled: true },
-  { id: "derived-data", label: "Xcode DerivedData", pattern: "~/Library/Developer/Xcode/DerivedData/*", enabled: true },
-  { id: "npm-cache", label: "npm cache", pattern: "~/.npm/_cacache", enabled: true },
-  { id: "node-modules", label: "Unused node_modules", pattern: "node_modules", olderThanDays: 30, enabled: true },
-  { id: "rust-target", label: "Rust build output", pattern: "target", olderThanDays: 14, minSize: 50 * MB, enabled: true },
-  { id: "pycache", label: "Python bytecode", pattern: "__pycache__", enabled: true },
-  { id: "large-logs", label: "Large log files", pattern: "*.log", minSize: 10 * MB, enabled: true },
-  { id: "noop-work", label: "Old Noop work folders", pattern: "~/.noop/work/*", olderThanDays: 7, enabled: true },
-  { id: "ds-store", label: "Finder metadata", pattern: ".DS_Store", enabled: true },
+  { id: "user-cache", label: "App caches", description: "Rebuilt by apps when needed.", pattern: "~/.cache/*", enabled: true },
+  { id: "mac-cache", label: "App caches (macOS)", description: "Rebuilt by apps when needed.", pattern: "~/Library/Caches/*", enabled: true },
+  { id: "derived-data", label: "Xcode DerivedData", description: "Xcode rebuilds it on the next build.", pattern: "~/Library/Developer/Xcode/DerivedData/*", enabled: true },
+  { id: "npm-cache", label: "npm cache", description: "npm downloads packages again when needed.", pattern: "~/.npm/_cacache", enabled: true },
+  { id: "node-modules", label: "Unused node_modules", description: "Projects untouched for a month; reinstall with your package manager.", pattern: "node_modules", olderThanDays: 30, enabled: true },
+  { id: "rust-target", label: "Rust build output", description: "Rust build output; cargo rebuilds it.", pattern: "target", olderThanDays: 14, minSize: 50 * MB, enabled: true },
+  { id: "pycache", label: "Python bytecode", description: "Python recompiles these on import.", pattern: "__pycache__", enabled: true },
+  { id: "large-logs", label: "Large log files", description: "Old logs that grew large.", pattern: "*.log", minSize: 10 * MB, enabled: true },
+  { id: "noop-work", label: "Old Noop work folders", description: "Temporary agent work folders older than a week.", pattern: "~/.noop/work/*", olderThanDays: 7, enabled: true },
+  { id: "ds-store", label: "Finder metadata", description: "Finder view settings; recreated automatically.", pattern: ".DS_Store", enabled: true },
 ];
 /** The recommendations (with the user's on/off choice) followed by the user's rules. */
 export async function loadRules(): Promise<CleanupRule[]> {
