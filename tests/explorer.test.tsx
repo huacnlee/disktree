@@ -3,6 +3,7 @@ import { expect, open, test } from "nsh/test";
 test("browse, filter, and remove items from Cleanup", async () => {
   const app = await open("./explorer.tsx", { width: 1280, height: 850 });
   app.onDialog((dialog) => (dialog.title === "Permanently delete?" ? "Delete" : "Cancel"));
+  await app.press("label:Explore");
   await app.waitFor("label:Select Projects");
   await app.press("label:Select Projects");
   await app.press("label:Open folder");
@@ -15,11 +16,11 @@ test("browse, filter, and remove items from Cleanup", async () => {
   expect(app.dialogs()[0]).toMatchObject({ title: "Empty the system Trash?" });
   await app.press("label:Select notes.pdf");
   await app.press("label:Mark");
-  await app.press("label:Cleanup");
+  await app.press("label:Selected");
   await app.waitFor("label:Remove notes.pdf from cleanup");
   await app.press("label:Delete permanently");
   await app.waitFor("label:Remove notes.pdf from cleanup", { state: "gone" });
-  await app.press("label:Inspect");
+  await app.press("label:Details");
   await app.waitFor("label:Select recording.mov");
   expect(app.shows("label:Select notes.pdf")).toBe(false);
   await app.type("label:Filter names", "record");
@@ -30,40 +31,46 @@ test("browse, filter, and remove items from Cleanup", async () => {
 test("items that cannot be removed stay listed and can be cleared", async () => {
   const app = await open("./explorer.tsx", { width: 1280, height: 850 });
   app.onDialog(() => "Delete");
+  await app.press("label:Explore");
   await app.waitFor("label:Select recording.mov");
   await app.press("label:Select recording.mov");
   await app.press("label:Mark");
-  await app.press("label:Cleanup");
+  await app.press("label:Selected");
   await app.press("label:Delete permanently");
   await app.waitFor("text:Permission denied");
   await app.waitFor("text:0 items permanently deleted · 1 could not be removed.");
   await app.waitFor("text:1 could not be removed");
   await app.press("label:Remove failed");
   await app.waitFor("text:Nothing to clean up yet");
-  await app.press("label:Inspect");
+  await app.press("label:Details");
   await app.press("label:Mark");
-  await app.press("label:Cleanup");
+  await app.press("label:Selected");
   await app.press("label:Clear all");
   await app.waitFor("text:Nothing to clean up yet");
 });
 
-test("a user rule suggests matches that go to Cleanup", async () => {
+test("recommendations are the main view and a user rule adds to them", async () => {
   const app = await open("./explorer.tsx", { width: 1280, height: 850 });
-  await app.waitFor("label:Select Projects");
-  await app.press("label:Suggestions");
+  await app.waitFor("text:Nothing to clean up here");
+  await app.press("label:Rules");
   await app.waitFor("label:Use rule Unused node_modules");
-  await app.press("label:New rule");
   await app.type("label:Rule pattern", "*.pdf");
   await app.press("label:Add rule");
-  await app.waitFor("label:Add notes.pdf to cleanup");
-  await app.press("label:Add all 1 to cleanup");
-  await app.press("label:Cleanup");
+  await app.waitFor("label:Delete rule *.pdf");
+  await app.press("label:Close rules");
+  await app.waitFor("label:Select *.pdf");
+  await app.press("label:Select *.pdf");
   await app.waitFor("label:Remove notes.pdf from cleanup");
-  await app.press("label:Suggestions");
+  await app.press("label:Select *.pdf");
+  await app.waitFor("label:Remove notes.pdf from cleanup", { state: "gone" });
+  await app.press("label:Select all");
+  await app.waitFor("label:Remove notes.pdf from cleanup");
+  await app.press("label:Rules");
   await app.press("label:Use rule *.pdf");
-  await app.waitFor("label:Add notes.pdf to cleanup", { state: "gone" });
   await app.press("label:Delete rule *.pdf");
   await app.waitFor("label:Use rule *.pdf", { state: "gone" });
+  await app.press("label:Close rules");
+  await app.waitFor("label:Select *.pdf", { state: "gone" });
 });
 
 test("desktop shortcuts browse, mark and return to contents", async () => {
@@ -76,6 +83,7 @@ test("desktop shortcuts browse, mark and return to contents", async () => {
     visible: true,
     minimized: false,
   });
+  await app.keyboard.press("mod+2");
   await app.waitFor("label:Select Projects");
   for (const label of ["Files", "Apparent", "Disk size"]) {
     await app.press("label:" + label);
@@ -102,6 +110,7 @@ test("rescan reports progress and restores the explorer", async () => {
     height: 850,
     clock: { time: 0 },
   });
+  await app.press("label:Explore");
   await app.waitFor("label:Select Projects");
   await app.press("label:Scan folder");
   await app.waitFor("text:Scanning folders · ~42%");

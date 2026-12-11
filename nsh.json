@@ -3,7 +3,6 @@
   "id": "com.huacnlee.disktree",
   "version": "0.1.8",
   "build": 6,
-  "appearance": "dark",
   "updater": {
     "github": "huacnlee/disktree"
   },
@@ -13,5 +12,6 @@
     },
     "nsh-icon": "^0.2.2",
     "nsh-icon-tabler": "^0.2.2"
-  }
+  },
+  "theme": "theme.json"
 }
