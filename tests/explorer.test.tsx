@@ -150,3 +150,22 @@ test("startup checks silently and the update menu opens the prompt on demand", a
   if (calls[1] === "prompt") expect(calls).toEqual(["check", "prompt"]);
   else expect(calls).toEqual(["check", "check", "download", "install"]);
 });
+
+test("pressing a recommended row toggles its checkbox", async () => {
+  const app = await open("./explorer.tsx", { width: 1280, height: 850 });
+  await app.waitFor("text:Nothing to clean up here");
+  await app.press("label:Rules");
+  await app.type("label:Rule pattern", "*.pdf");
+  await app.press("label:Add rule");
+  await app.press("label:Close rules");
+  await app.waitFor("text:3 years ago");
+  await app.press("text:3 years ago");
+  await app.waitFor("label:Remove notes.pdf from cleanup");
+  await app.press("text:3 years ago");
+  await app.waitFor("label:Remove notes.pdf from cleanup", { state: "gone" });
+  // The row's own buttons keep their action and do not toggle it.
+  await app.press("label:Show notes.pdf in Explore");
+  await app.waitFor("label:Back to contents");
+  await app.press("label:Clean up");
+  await app.waitFor("text:Nothing to clean up yet");
+});
