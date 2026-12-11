@@ -154,7 +154,8 @@ export function mosaic(
     h: number,
     depth: number,
   ) {
-    if (!items.length || w * zoom < 2 || h * zoom < 2) return;
+    // Slivers too thin to read or press are left out; their area shows as the parent's.
+    if (!items.length || w * zoom < 6 || h * zoom < 6) return;
     if (items.length === 1) {
       const node = items[0];
       result.push({ node, x, y, width: w, height: h, depth });

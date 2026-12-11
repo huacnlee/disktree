@@ -26,6 +26,10 @@ export function MapTile(p: {
   const z = (n: number) => n / p.zoom;
   const wide = (n: number) => p.tile.width * p.zoom > n;
   const tall = (n: number) => p.tile.height * p.zoom > n;
+  // Padding and borders set a box's minimum size, so a small tile gets neither:
+  // otherwise it would grow past its slot and cover its neighbours.
+  const roomy = () => wide(28) && tall(24);
+  const edge = () => Math.min(p.tile.width, p.tile.height) * p.zoom;
   return (
     <View
       role="button"
@@ -42,14 +46,14 @@ export function MapTile(p: {
         top: p.tile.y + z(1),
         width: Math.max(0, p.tile.width - z(2)),
         height: Math.max(0, p.tile.height - z(2)),
-        borderRadius: z(token("radius-tile")),
+        borderRadius: z(Math.min(token("radius-tile"), Math.max(0, edge() - 2) / 2)),
         borderCurve: "continuous",
         overflow: "hidden",
         backgroundColor: p.marked ? token("mark-surface") : rgba(hex(), 0.12),
         backgroundImage: p.marked ? undefined : `linear-gradient(160deg, ${rgba(hex(), 0.1)}, transparent)`,
-        borderWidth: z(p.marked || p.selected ? 2 : 1),
+        borderWidth: edge() < 8 ? 0 : z(p.marked || p.selected ? 2 : 1),
         borderColor: p.marked ? token("mark") : rgba(hex(), p.selected ? 1 : 0.4),
-        padding: z(6),
+        padding: roomy() ? z(6) : 0,
       }}
     >
       <If when={p.marked}>
