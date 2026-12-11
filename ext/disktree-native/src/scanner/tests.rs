@@ -667,7 +667,12 @@ fn partial_removal_retains_failed_items_and_updates_successes() {
     .unwrap();
     assert_eq!(result["completed"], json!([first]));
     assert_eq!(result["failed"][0]["path"], json!(second));
-    assert!(result["failed"][0]["error"].as_str().unwrap().contains("permission"));
+    assert!(
+        result["failed"][0]["error"]
+            .as_str()
+            .unwrap()
+            .contains("permission")
+    );
     prune_removed(Arc::make_mut(&mut index), std::slice::from_ref(&first)).unwrap();
     assert!(index.lookup(&first).unwrap().is_none());
     assert!(index.lookup(&second).unwrap().is_some());
@@ -1222,7 +1227,12 @@ fn children_lists_scanned_entries_of_each_folder() {
     let index = f.scan();
     let work = format!("{}/work", index.root_path);
     let result = children(&index, &json!({"paths":[work.clone(), "/not/scanned"]})).unwrap();
-    let names: Vec<&str> = result[&work].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
+    let names: Vec<&str> = result[&work]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["name"].as_str().unwrap())
+        .collect();
     assert_eq!(names, ["T-1", "keep.md"]);
     assert!(result.get("/not/scanned").is_none());
 }
@@ -1234,7 +1244,13 @@ fn removal_skips_changed_items_and_removes_the_rest() {
     let gone = f.file("gone").to_string_lossy().into_owned();
     let index = f.scan();
     fs::write(&keep, vec![2; 100]).unwrap();
-    let result = remove_with_progress(&index, &json!({"paths":[keep.clone(), gone.clone()]}), true, None).unwrap();
+    let result = remove_with_progress(
+        &index,
+        &json!({"paths":[keep.clone(), gone.clone()]}),
+        true,
+        None,
+    )
+    .unwrap();
     assert_eq!(result["completed"], json!([gone]));
     assert_eq!(result["failed"][0]["path"], json!(keep));
     assert!(result["error"].as_str().unwrap().contains("changed"));

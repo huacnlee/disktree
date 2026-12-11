@@ -999,7 +999,11 @@ fn remove_with_progress(
     }
     if !failed.is_empty() {
         result["error"] = json!(if failed.len() == 1 {
-            format!("Could not remove {}: {}", failed[0]["path"].as_str().unwrap_or(""), failed[0]["error"].as_str().unwrap_or(""))
+            format!(
+                "Could not remove {}: {}",
+                failed[0]["path"].as_str().unwrap_or(""),
+                failed[0]["error"].as_str().unwrap_or("")
+            )
         } else {
             format!("{} items could not be removed.", failed.len())
         });
