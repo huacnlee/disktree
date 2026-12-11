@@ -65,6 +65,8 @@ jobs:
           DISKTREE_ROOT: ${{ github.workspace }}/tests
           DISKTREE_STATE: ${{ runner.temp }}/disktree-state.json
           DISKTREE_UI_SCRIPT: 'wait 5000; quit'
+          # The runner has no D-Bus session: GTK would wait ~25 s for the accessibility bus.
+          GTK_A11Y: none
         run: xvfb-run -a python scripts/smoke-package.py
       - name: Smoke test packaged window (macOS)
         if: runner.os == 'macOS'
