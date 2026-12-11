@@ -1,7 +1,8 @@
 import { expect, open, test } from "nsh/test";
 
-test("browse, filter, and review removals before applying them", async () => {
+test("browse, filter, and remove items from Cleanup", async () => {
   const app = await open("./explorer.tsx", { width: 1280, height: 850 });
+  app.onDialog((dialog) => (dialog.title === "Permanently delete?" ? "Delete" : "Cancel"));
   await app.waitFor("label:Select Projects");
   await app.press("label:Select Projects");
   await app.press("label:Open folder");
@@ -10,24 +11,59 @@ test("browse, filter, and review removals before applying them", async () => {
   await app.waitFor("label:Select notes.pdf");
   await app.press("label:View options");
   await app.press("label:Empty Trash…");
-  await app.waitFor("label:Confirm empty Trash");
-  await app.press("label:Back to explorer");
+  await app.waitUntil(() => app.dialogs().length === 1);
+  expect(app.dialogs()[0]).toMatchObject({ title: "Empty the system Trash?" });
   await app.press("label:Select notes.pdf");
   await app.press("label:Mark");
-  await app.press("label:Review marked items");
+  await app.press("label:Cleanup");
+  await app.waitFor("label:Remove notes.pdf from cleanup");
   await app.press("label:Delete permanently");
-  await app.waitFor("label:Confirm permanent deletion");
-  await app.press("label:Back to explorer");
-  await app.press("label:Back to contents");
-  await app.waitFor("label:Select notes.pdf");
-  await app.press("label:Review marked items");
-  await app.press("label:Delete permanently");
-  await app.press("label:Confirm permanent deletion");
+  await app.waitFor("label:Remove notes.pdf from cleanup", { state: "gone" });
+  await app.press("label:Inspect");
   await app.waitFor("label:Select recording.mov");
   expect(app.shows("label:Select notes.pdf")).toBe(false);
   await app.type("label:Filter names", "record");
   await app.waitUntil(() => !app.shows("label:Select Projects"));
   expect(app.shows("label:Select recording.mov")).toBe(true);
+});
+
+test("items that cannot be removed stay listed and can be cleared", async () => {
+  const app = await open("./explorer.tsx", { width: 1280, height: 850 });
+  app.onDialog(() => "Delete");
+  await app.waitFor("label:Select recording.mov");
+  await app.press("label:Select recording.mov");
+  await app.press("label:Mark");
+  await app.press("label:Cleanup");
+  await app.press("label:Delete permanently");
+  await app.waitFor("text:Permission denied");
+  await app.waitFor("text:0 items permanently deleted · 1 could not be removed.");
+  await app.waitFor("text:1 could not be removed");
+  await app.press("label:Remove failed");
+  await app.waitFor("text:Nothing to clean up yet");
+  await app.press("label:Inspect");
+  await app.press("label:Mark");
+  await app.press("label:Cleanup");
+  await app.press("label:Clear all");
+  await app.waitFor("text:Nothing to clean up yet");
+});
+
+test("a user rule suggests matches that go to Cleanup", async () => {
+  const app = await open("./explorer.tsx", { width: 1280, height: 850 });
+  await app.waitFor("label:Select Projects");
+  await app.press("label:Suggestions");
+  await app.waitFor("label:Use rule Unused node_modules");
+  await app.press("label:New rule");
+  await app.type("label:Rule pattern", "*.pdf");
+  await app.press("label:Add rule");
+  await app.waitFor("label:Add notes.pdf to cleanup");
+  await app.press("label:Add all 1 to cleanup");
+  await app.press("label:Cleanup");
+  await app.waitFor("label:Remove notes.pdf from cleanup");
+  await app.press("label:Suggestions");
+  await app.press("label:Use rule *.pdf");
+  await app.waitFor("label:Add notes.pdf to cleanup", { state: "gone" });
+  await app.press("label:Delete rule *.pdf");
+  await app.waitFor("label:Use rule *.pdf", { state: "gone" });
 });
 
 test("desktop shortcuts browse, mark and return to contents", async () => {

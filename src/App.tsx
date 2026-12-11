@@ -14,7 +14,10 @@ import {
   Scroll,
   type ViewRef,
 } from "nsh";
-import { Input, Menu as OptionsMenu } from "nsh/base";
+import { AlertDialog, Input, Menu as OptionsMenu } from "nsh/base";
+import { homedir } from "os";
+import { CleanupPanel, SuggestionsPanel } from "./sidebar";
+import { findMatches, loadRules, saveRules } from "./rules";
 
 import {
   Menu,
@@ -35,11 +38,14 @@ import {
   type Snapshot,
   type DirectoryView,
   type Metric,
+  type CleanupRule,
+  type RuleMatches,
   mosaic,
   formatSize,
   kind,
   sizeStops,
   sizeColor,
+  within,
 } from "./disk";
 
 import {
@@ -54,6 +60,9 @@ import {
   AccentBorder,
   iconTint,
   mono,
+  SectionLabel,
+  TabBar,
+  type SidebarTab,
 } from "./ui";
 import { Icon } from "nsh-icon";
 import {
@@ -61,7 +70,17 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  InfoCircle,
+  ListCheck,
+  Sparkles,
 } from "nsh-icon-tabler";
+const homeFolder = (() => {
+  try {
+    return homedir();
+  } catch {
+    return "";
+  }
+})();
 // Runners built from released NSH 0.6.x (a TSX app with a Rust nshm) still
 // open the main window themselves (window model v1) and predate the built-in
 // update prompt, which landed together with model v2 on main.
@@ -198,17 +217,97 @@ function Explorer(props: { scanner: Scanner }) {
   const levels = signal(2);
   const optionsOpen = signal(false);
   const marked = signal<DiskNode[]>([]);
-  const review = signal(false);
   const removal = signal<"trash" | "delete" | "empty">("trash");
   const editingPath = signal(false);
-  const reviewed = signal<DiskNode[]>([]);
-  function beginReview(mode: "trash" | "delete" | "empty", nodes = marked()) {
-    if (busy() || browseBusy() || (mode !== "empty" && !nodes.length)) return;
+  const tab = signal<SidebarTab>("inspect");
+  /** Why each item that stayed in Cleanup could not be removed. */
+  const failures = signal(new Map<string, string>());
+  const rules = signal<CleanupRule[]>([]);
+  const suggestions = signal<RuleMatches | null>(null);
+  const searching = signal(false);
+  let suggestRun = 0;
+  async function suggest() {
+    const data = snapshot();
+    if (!data || !scanner.children) return;
+    const run = ++suggestRun;
+    searching.set(true);
+    try {
+      const result = await findMatches(scanner, data, rules(), homeFolder);
+      if (run === suggestRun) suggestions.set(result);
+    } catch (error) {
+      if (run === suggestRun) message.set(`Suggestions failed: ${String(error)}`);
+    } finally {
+      if (run === suggestRun) searching.set(false);
+    }
+  }
+  function updateRules(next: CleanupRule[]) {
+    rules.set(next);
+    saveRules(next);
+    void suggest();
+  }
+  void loadRules().then((loaded) => {
+    rules.set(loaded);
+    void suggest();
+  });
+  /** Adds entries to Cleanup, skipping ones already inside a marked folder. */
+  function addToCleanup(nodes: DiskNode[]) {
+    if (busy()) return;
+    let next = marked();
+    for (const node of nodes) {
+      if (next.some((n) => within(node.path, n.path))) continue;
+      next = [...next.filter((n) => !within(n.path, node.path)), node];
+    }
+    marked.set(next);
+  }
+  function clearMarked() {
     batch(() => {
-      removal.set(mode);
-      reviewed.set(nodes.slice());
-      review.set(true);
+      marked.set([]);
+      failures.set(new Map());
     });
+  }
+  /** Shows an entry in Inspect, opening the folder that holds it. */
+  function reveal(node: DiskNode) {
+    if (busy() || browseBusy()) return;
+    const parent = node.path.slice(0, node.path.lastIndexOf("/")) || "/";
+    batch(() => {
+      tab.set("inspect");
+      if (parent !== current()?.path) {
+        directoryPath.set(parent);
+        page.set(0);
+        query.set("");
+      }
+    });
+    selection.set(node);
+  }
+  async function confirmRemoval(mode: "trash" | "delete" | "empty") {
+    if (busy() || browseBusy() || (mode !== "empty" && !marked().length)) return;
+    const count = marked().length;
+    const size = formatSize(marked().reduce((sum, n) => sum + n.size, 0));
+    const { action } = await AlertDialog.show({
+      title:
+        mode === "empty"
+          ? "Empty the system Trash?"
+          : mode === "delete"
+            ? "Permanently delete?"
+            : "Move to Trash?",
+      description:
+        mode === "empty"
+          ? "This cannot be undone."
+          : `${count} item${count === 1 ? "" : "s"}, ${size}.` +
+            (mode === "trash" ? " You can restore them from the system Trash." : " This cannot be undone."),
+      actions: [
+        { id: "cancel", label: "Cancel", role: "cancel" },
+        {
+          id: "confirm",
+          label: mode === "empty" ? "Empty Trash" : mode === "delete" ? "Delete" : "Move to Trash",
+          role: mode === "trash" ? "default" : "destructive",
+        },
+      ],
+      closeOnEscape: true,
+    });
+    if (action !== "confirm") return;
+    removal.set(mode);
+    await commit();
   }
   const pointerInMap = signal(false);
   const hovered = signal(new Map<string, DiskNode>());
@@ -291,8 +390,7 @@ function Explorer(props: { scanner: Scanner }) {
     else void entrance.timing(1, { duration: 680, easing: [0.16, 1, 0.3, 1] });
   });
   effect(() => {
-    review();
-    selection()?.path;
+    tab();
     if (reduceMotion()) {
       panelReveal.set(1);
       return;
@@ -364,7 +462,8 @@ function Explorer(props: { scanner: Scanner }) {
         current.set(data.root);
         selection.set(data.root);
         marked.set([]);
-        review.set(false);
+        failures.set(new Map());
+        suggestions.set(null);
         path.set(data.root.path);
         directoryPath.set(data.root.path);
         page.set(0);
@@ -375,6 +474,7 @@ function Explorer(props: { scanner: Scanner }) {
           ? `${data.errorCount || data.errors.length} unreadable or skipped paths. Scan totals exclude these items.`
           : "Scan complete · symbolic links and other volumes are not followed.",
       );
+      void suggest();
     } catch (error) {
       message.set(
         `${error instanceof Error ? error.message : error}. Restart the app and try again.`,
@@ -419,9 +519,9 @@ function Explorer(props: { scanner: Scanner }) {
           onSelect: () => toggleMark(node),
         },
         {
-          label: "Review " + marked().length + " marked…",
+          label: "Show Cleanup (" + marked().length + ")",
           disabled: !marked().length,
-          onSelect: () => beginReview("trash"),
+          onSelect: () => tab.set("cleanup"),
         },
       ],
       point,
@@ -488,7 +588,15 @@ function Explorer(props: { scanner: Scanner }) {
     )
       return;
     if (marked().some((n) => n.path === node.path)) {
-      marked.set(marked().filter((n) => n.path !== node.path));
+      batch(() => {
+        marked.set(marked().filter((n) => n.path !== node.path));
+        if (failures().has(node.path))
+          failures.update((f) => {
+            const next = new Map(f);
+            next.delete(node.path);
+            return next;
+          });
+      });
       return;
     }
     if (marked().some((n) => node.path.startsWith(n.path + "/"))) {
@@ -615,7 +723,7 @@ function Explorer(props: { scanner: Scanner }) {
     if (
       busy() ||
       browseBusy() ||
-      (removal() !== "empty" && (!snapshot() || !reviewed().length))
+      (removal() !== "empty" && (!snapshot() || !marked().length))
     )
       return;
     ++viewGeneration;
@@ -624,7 +732,7 @@ function Explorer(props: { scanner: Scanner }) {
     removalProgress.set({
       percent: 0,
       items: 0,
-      totalItems: reviewed().length,
+      totalItems: marked().length,
     });
     const progressToken = "remove-" + Date.now();
     let active = true;
@@ -644,14 +752,14 @@ function Explorer(props: { scanner: Scanner }) {
       const result = await scanner.remove(
         mode,
         snapshot()?.id,
-        reviewed().map((n) => n.path),
+        marked().map((n) => n.path),
         progressToken,
       );
       outcome =
-        result.error ||
+        (result.failed?.length ? "" : result.error) ||
         (mode === "empty"
           ? "Trash emptied."
-          : `${Array.isArray(result.completed) ? result.completed.length : 0} items ${mode === "delete" ? "permanently deleted" : "moved to Trash"}.`);
+          : `${Array.isArray(result.completed) ? result.completed.length : 0} items ${mode === "delete" ? "permanently deleted" : "moved to Trash"}${result.failed?.length ? ` · ${result.failed.length} could not be removed` : ""}.`);
       const completed: string[] = Array.isArray(result.completed)
         ? result.completed
         : [];
@@ -663,12 +771,12 @@ function Explorer(props: { scanner: Scanner }) {
         if (result.snapshot && snapshot())
           snapshot.set({ ...snapshot()!, ...result.snapshot });
         loadedViewKey = "";
-        review.set(!!result.error);
-        reviewed.set(reviewed().filter((n) => !removed(n)));
         marked.set(marked().filter((n) => !removed(n)));
+        failures.set(new Map((result.failed || []).map((f) => [f.path, f.error])));
         hovered.set(new Map());
       });
       if (result.warning) outcome += ` ${result.warning}`;
+      void suggest();
       message.set(outcome);
     } catch (error) {
       message.set(
@@ -714,7 +822,6 @@ function Explorer(props: { scanner: Scanner }) {
     () => {
       if (!busy()) {
         if (optionsOpen()) optionsOpen.set(false);
-        else if (review()) review.set(false);
         else selection.set(current());
         editingPath.set(false);
         filterField?.blur();
@@ -842,7 +949,7 @@ function Explorer(props: { scanner: Scanner }) {
           <Option
             label="Empty Trash…"
             disabled={busy() || browseBusy()}
-            action={() => beginReview("empty")}
+            action={() => void confirmRemoval("empty")}
           />
         </OptionsMenu>
       </View>
@@ -1187,46 +1294,43 @@ function Explorer(props: { scanner: Scanner }) {
         </View>
         <View
           style={{
-            width: 284,
+            width: 340,
             flexShrink: 0,
             backgroundColor: C.panel,
             borderLeftWidth: 1,
             borderColor: C.line,
           }}
         >
+          <TabBar
+            value={tab()}
+            change={(t) => tab.set(t)}
+            tabs={[
+              { key: "inspect", label: "Inspect", icon: InfoCircle },
+              { key: "cleanup", label: "Cleanup", icon: ListCheck, count: marked().length },
+              { key: "suggestions", label: "Suggestions", icon: Sparkles, count: suggestions()?.matches.length },
+            ]}
+          />
+          <View
+            style={{
+              flex: 1,
+              opacity: panelReveal,
+              transform: [
+                {
+                  translateX: panelReveal.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [8, 0],
+                  }),
+                },
+              ],
+            }}
+          >
+            <If when={tab() === "inspect"}>
           <Scroll style={{ flex: 1 }}>
-            <View
-              style={{
-                padding: 16,
-                gap: 12,
-                opacity: panelReveal,
-                transform: [
-                  {
-                    translateX: panelReveal.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [8, 0],
-                    }),
-                  },
-                ],
-              }}
-            >
-              <Text
-                style={{
-                  fontFamily: mono,
-                  fontSize: 10,
-                  letterSpacing: 1,
-                  color: C.muted,
-                }}
-              >
-                {review()
-                  ? removal() === "empty"
-                    ? "EMPTY TRASH"
-                    : "REVIEW REMOVAL"
-                  : selection()?.path === current()?.path
-                    ? "FOLDER CONTENTS"
-                    : "SELECTION"}
-              </Text>
-              <If when={!review() && selection()}>
+            <View style={{ padding: 16, gap: 12 }}>
+              <SectionLabel
+                text={selection()?.path === current()?.path ? "FOLDER" : "SELECTION"}
+              />
+              <If when={selection()}>
                 <If when={selection()?.path !== current()?.path}>
                   <Button
                     label="Back to contents"
@@ -1382,94 +1486,8 @@ function Explorer(props: { scanner: Scanner }) {
                   </View>
                 </If>
               </If>
-              <If when={review()}>
-                <Text style={{ fontFamily: mono, fontSize: 15, color: C.text }}>
-                  {removal() === "empty"
-                    ? "Empty the system Trash?"
-                    : removal() === "delete"
-                      ? "Permanently delete these items?"
-                      : "Move these items to Trash?"}
-                </Text>
-                <Text
-                  style={{ fontFamily: mono, fontSize: 11, color: C.muted }}
-                >
-                  {removal() === "trash"
-                    ? "Recoverable from the system Trash."
-                    : "This permanently removes files and cannot be undone."}
-                </Text>
-                <Each of={removal() === "empty" ? [] : reviewed()}>
-                  {(node) => (
-                    <View style={{ gap: 7, paddingVertical: 6 }}>
-                      <Text
-                        style={{
-                          fontFamily: mono,
-                          fontSize: 11,
-                          color: C.text,
-                        }}
-                      >
-                        {node().path}
-                      </Text>
-                      <Button
-                        label={`Exclude · ${formatSize(node().size)}`}
-                        accessibilityLabel={`Exclude ${node().path}`}
-                        disabled={busy()}
-                        action={() => {
-                          if (!busy()) {
-                            reviewed.set(
-                              reviewed().filter((n) => n.path !== node().path),
-                            );
-                          }
-                        }}
-                      />
-                    </View>
-                  )}
-                </Each>
-                <If when={removalProgress()}>
-                  <Text
-                    testID="removal-progress"
-                    style={{ color: C.text, fontFamily: mono }}
-                  >
-                    {removalProgress()!.percent}% · {removalProgress()!.items} /{" "}
-                    {removalProgress()!.totalItems} items · {removalStatus()} ·{" "}
-                    {removalProgress()!.current}
-                  </Text>
-                </If>
-                <Button
-                  label={
-                    busy()
-                      ? "Working…"
-                      : removal() === "empty"
-                        ? "Confirm empty Trash"
-                        : removal() === "delete"
-                          ? "Confirm permanent deletion"
-                          : "Confirm move to Trash"
-                  }
-                  action={() => void commit()}
-                  danger={removal() !== "trash"}
-                  active={removal() === "trash"}
-                  disabled={
-                    busy() ||
-                    browseBusy() ||
-                    (removal() !== "empty" && !reviewed().length)
-                  }
-                />
-                <If when={removal() === "trash"}>
-                  <Button
-                    label="Delete permanently"
-                    danger
-                    disabled={busy() || browseBusy() || !reviewed().length}
-                    action={() => removal.set("delete")}
-                  />
-                </If>
-                <Button
-                  label="Back to explorer"
-                  disabled={busy()}
-                  action={() => review.set(false)}
-                />
-              </If>
               <View style={{ height: 1, backgroundColor: C.line }} />
-              <If when={!review() && selection()?.path === current()?.path}>
-                <View style={{ height: 1, backgroundColor: C.line }} />
+              <If when={selection()?.path === current()?.path}>
                 <View
                   style={{ flexDirection: "row", alignItems: "center", gap: 5 }}
                 >
@@ -1628,38 +1646,45 @@ function Explorer(props: { scanner: Scanner }) {
               </If>
             </View>
           </Scroll>
-          <If when={!review() && marked().length > 0}>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 8,
-                padding: 12,
-                borderTopWidth: 1,
-                borderColor: C.line,
-                backgroundColor: "#17150f",
-              }}
-            >
-              <Text
-                style={{
-                  flex: 1,
-                  fontFamily: mono,
-                  color: C.text,
-                  fontSize: 12,
+            </If>
+            <If when={tab() === "cleanup"}>
+              <CleanupPanel
+                items={marked()}
+                failures={failures()}
+                busy={busy() || browseBusy()}
+                progress={removalStatus()}
+                remove={(node) => toggleMark(node)}
+                clear={clearMarked}
+                clearFailed={() => {
+                  const failed = failures();
+                  batch(() => {
+                    marked.set(marked().filter((n) => !failed.has(n.path)));
+                    failures.set(new Map());
+                  });
                 }}
-              >
-                {marked().length} marked ·{" "}
-                {formatSize(marked().reduce((sum, n) => sum + n.size, 0))}
-              </Text>
-              <Button
-                label="Review marked items"
-                trailing={ArrowRight}
-                action={() => beginReview("trash")}
-                disabled={busy() || browseBusy()}
-                active
+                trash={() => void confirmRemoval("trash")}
+                erase={() => void confirmRemoval("delete")}
+                select={reveal}
               />
-            </View>
-          </If>
+            </If>
+            <If when={tab() === "suggestions"}>
+              <SuggestionsPanel
+                rules={rules()}
+                result={suggestions()}
+                searching={searching()}
+                scanned={!!snapshot()}
+                queued={new Set(marked().map((n) => n.path))}
+                toggleRule={(id, on) =>
+                  updateRules(rules().map((r) => (r.id === id ? { ...r, enabled: on } : r)))
+                }
+                addRule={(rule) => updateRules([...rules(), rule])}
+                deleteRule={(id) => updateRules(rules().filter((r) => r.id !== id))}
+                add={addToCleanup}
+                refresh={() => void suggest()}
+                select={reveal}
+              />
+            </If>
+          </View>
 
           <View
             style={{
@@ -1776,7 +1801,7 @@ function Explorer(props: { scanner: Scanner }) {
         <If when={!scanProgress() && !removalProgress()}>
           <Text style={{ fontFamily: mono, fontSize: 10, color: C.muted }}>
             Pinch / ⌘± Zoom ⌘0 Fit Click selected Enter Space Mark ⌥↑ Parent ⌘R
-            Rescan Esc Close review
+            Rescan
           </Text>
           <Text
             style={{

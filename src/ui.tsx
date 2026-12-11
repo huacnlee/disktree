@@ -1,4 +1,4 @@
-import { MenuItem } from "nsh/base";
+import { MenuItem, Button as BaseButton, Switch, Tabs, Tab } from "nsh/base";
 import {
   cleanup,
   effect,
@@ -538,5 +538,142 @@ export function AppMark() {
         ctx.fill();
       }}
     />
+  );
+}
+
+/** A small square button showing one nsh-icon glyph; `tone` colors it. */
+export function IconButton(p: {
+  icon: string;
+  label: string;
+  action: () => void;
+  disabled?: boolean;
+  tone?: "muted" | "accent" | "danger";
+  size?: number;
+}) {
+  const color = () =>
+    p.tone === "danger" ? "#ff9b8f" : p.tone === "accent" ? palette.amber : "#a3a3ad";
+  return (
+    <BaseButton
+      accessibilityLabel={p.label}
+      disabled={p.disabled}
+      onPress={() => p.action()}
+      class="hover:bg-[#24242a] active:bg-[#2d2d33] active:scale-95 transition-transform"
+      style={{
+        width: (p.size || 14) + 12,
+        height: (p.size || 14) + 12,
+        borderRadius: 6,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: p.disabled ? 0.4 : 1,
+        cursor: p.disabled ? "default" : "pointer",
+      }}
+    >
+      <Icon icon={p.icon} size={p.size || 14} strokeWidth={1.75} class={iconTint(color())} style={{ pointerEvents: "none" }} />
+    </BaseButton>
+  );
+}
+
+/** An on/off switch with a track and a sliding thumb. */
+export function Toggle(p: { checked: boolean; label: string; change: (on: boolean) => void }) {
+  return (
+    <Switch
+      checked={p.checked}
+      accessibilityLabel={p.label}
+      onChange={(e) => p.change(e.checked)}
+      style={{ cursor: "pointer" }}
+      trackClass="w-7 h-4 rounded-full bg-[#2c2c32] checked:bg-[#2f7a4f] p-0.5 transition-colors"
+      thumbClass="w-3 h-3 rounded-full bg-[#d8d8de] checked:translate-x-3 transition-transform"
+    />
+  );
+}
+
+export type SidebarTab = "inspect" | "cleanup" | "suggestions";
+/** The sidebar's sections, with a sliding underline and optional counts. */
+export function TabBar(p: {
+  value: SidebarTab;
+  change: (tab: SidebarTab) => void;
+  tabs: { key: SidebarTab; label: string; icon: string; count?: number }[];
+}) {
+  return (
+    <Tabs
+      orientation="horizontal"
+      accessibilityLabel="Sidebar sections"
+      indicatorClass="bottom-0 h-[2px] mx-2 rounded-full bg-[#65f193]"
+      style={{
+        flexDirection: "row",
+        paddingHorizontal: 4,
+        borderBottomWidth: 1,
+        borderColor: palette.line,
+      }}
+    >
+      <Each of={p.tabs}>
+        {(t) => (
+          <Tab
+            selected={p.value === t().key}
+            accessibilityLabel={t().label}
+            onPress={() => p.change(t().key)}
+            class="hover:bg-[#18181c]"
+            style={{
+              flex: 1,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 5,
+              paddingHorizontal: 4,
+              paddingVertical: 11,
+              cursor: "pointer",
+            }}
+          >
+            <Icon
+              icon={t().icon}
+              size={14}
+              class={iconTint(p.value === t().key ? palette.text : palette.muted)}
+              style={{ pointerEvents: "none" }}
+            />
+            <Text
+              style={{
+                pointerEvents: "none",
+                fontFamily: mono,
+                fontSize: 11,
+                fontWeight: "600",
+                color: p.value === t().key ? palette.text : palette.muted,
+              }}
+            >
+              {t().label}
+            </Text>
+            <If when={!!t().count}>
+              <View
+                style={{
+                  pointerEvents: "none",
+                  minWidth: 16,
+                  paddingHorizontal: 4,
+                  height: 16,
+                  borderRadius: 8,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: p.value === t().key ? "#1d3a28" : "#222227",
+                }}
+              >
+                <Text style={{ fontFamily: mono, fontSize: 9, fontWeight: "700", color: p.value === t().key ? palette.amber : palette.muted }}>
+                  {t().count}
+                </Text>
+              </View>
+            </If>
+          </Tab>
+        )}
+      </Each>
+    </Tabs>
+  );
+}
+
+/** A small uppercase section label with an optional trailing value. */
+export function SectionLabel(p: { text: string; value?: string }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
+      <Text style={{ flex: 1, fontFamily: mono, fontSize: 10, letterSpacing: 0.8, color: palette.muted }}>{p.text}</Text>
+      <If when={!!p.value}>
+        <Text style={{ fontFamily: mono, fontSize: 10, color: palette.muted }}>{p.value}</Text>
+      </If>
+    </View>
   );
 }

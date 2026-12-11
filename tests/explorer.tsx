@@ -63,8 +63,23 @@ const scanner: Scanner = {
   remove: async (mode, id, paths) => {
     if (mode !== "delete" || id !== "fixture")
       throw Error("Unexpected removal");
-    items = items.filter((n) => !paths.includes(n.path));
-    return { completed: paths, snapshot: snapshot() };
+    // recording.mov stands for a file the system refuses to remove.
+    const locked = paths.filter((p) => p.endsWith("recording.mov"));
+    const completed = paths.filter((p) => !locked.includes(p));
+    items = items.filter((n) => !completed.includes(n.path));
+    return {
+      completed,
+      failed: locked.map((path) => ({ path, error: "Permission denied" })),
+      snapshot: snapshot(),
+    };
+  },
+  children: async (_id, paths) => {
+    const result: Record<string, DiskNode[]> = {};
+    for (const path of paths) {
+      if (path === root.path) result[path] = items;
+      else if (path === folder.path) result[path] = [nested];
+    }
+    return result;
   },
 };
 mount(() => <App scanner={scanner} />);
