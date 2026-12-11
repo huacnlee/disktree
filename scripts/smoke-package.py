@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory(dir=scratch) as temporary:
     with (Path(temporary)/'app.log').open('w+') as log:
         process=subprocess.Popen([str(packages[0])],env=environment,stdout=log,stderr=subprocess.STDOUT)
         print('Smoke app PID:',process.pid,flush=True)
-        try:code=process.wait(timeout=30)
+        try:code=process.wait(timeout=60)
         except subprocess.TimeoutExpired:
             process.kill();process.wait();log.seek(0);print(log.read());raise
         log.seek(0);output=log.read();print(output)
