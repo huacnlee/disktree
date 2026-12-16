@@ -98,8 +98,7 @@ Clone the repository and run the app:
 ```sh
 git clone https://github.com/huacnlee/disktree.git
 cd disktree
-scripts/setup-nightly.sh
-export PATH="$PWD/.nsh/bin:$PATH"
+curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.10.0/install.sh | NSH_VERSION=v0.10.0 sh
 nsh run
 ```
 

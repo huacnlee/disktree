@@ -7,7 +7,7 @@ on:
       version:
         description: Version to build (without v)
         required: true
-        default: '0.2.0'
+        default: '0.2.1'
 permissions:
   contents: read
 concurrency:
@@ -43,7 +43,7 @@ jobs:
       - name: Setup NSH
         uses: native-shell/setup-nsh@v1
         with:
-          version: nightly
+          version: 0.10.0
       - name: Installer regression tests
         run: python -B -m unittest discover -s tests -p 'test_*.py' -v
       - name: Build native package
