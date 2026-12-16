@@ -73,11 +73,10 @@ Updater-enabled releases check for updates quietly on launch. Use **Update avail
 
 ## Development
 
-Install the NSH nightly CLI and Rust toolchain to build the TSX application and its local native scanner extension.
+Install the NSH 0.10 CLI and Rust toolchain to build the TSX application and its local native scanner extension.
 
 ```sh
-scripts/setup-nightly.sh
-export PATH="$PWD/.nsh/bin:$PATH"
+curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.10.0/install.sh | NSH_VERSION=v0.10.0 sh
 nsh --version
 nsh dev
 ```
@@ -85,7 +84,7 @@ nsh dev
 Build an installer and updater archive for the current platform with Python 3.11+ and Xcode Command Line Tools on macOS or GTK 4 and GStreamer development libraries on Linux. The archives are written to `.nsh/dist/`.
 
 ```sh
-python3 scripts/build-release.py --version 0.2.0
+python3 scripts/build-release.py --version 0.2.1
 nsh check
 cargo test --manifest-path ext/disktree-native/Cargo.toml --locked
 python3 -B -m unittest discover -s tests -p 'test_*.py' -v
