@@ -52,9 +52,8 @@ Checks:
   cargo clippy --manifest-path ext/disktree-native/Cargo.toml --all-targets --locked
   python3 -B -m unittest discover -s tests -p 'test_*.py' -v
 
-Source: src/ui.rs (Rust components), src/state.rs (state and
-background tasks), src/model.rs (classification and layout), and
-src/scanner.rs (scanner and Trash).
+Source: src/workspace (the window and its views), src/state (the disk model
+and rules), src/ui (controls), and ext/disktree-native (scanner and Trash).
 Treemap transitions and pinch/pan run natively. Scan progress occupies the left
 side of the fixed StatusBar. Metric changes do not change the Refresh button's
 appearance. The sidebar is a navigation stack: Contents, then the selected

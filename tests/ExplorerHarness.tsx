@@ -1,6 +1,6 @@
 import { mount } from "nsh";
-import { App } from "../src/App";
-import type { DiskNode, Scanner } from "../src/disk";
+import { App } from "../src/workspace/Workspace";
+import type { DiskNode, Scanner } from "../src/state/disk";
 
 function node(name: string, size: number, directory = false): DiskNode {
   return {

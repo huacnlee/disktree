@@ -20,9 +20,9 @@ import {
   Trash,
   Download,
 } from "nsh-icon-tabler";
-import { type CleanupRule, type DiskNode, type RuleMatch, type RuleMatches, formatSize } from "./disk";
-import { Badge, Button, Checkbox, EmptyState, IconButton, IconSlot, SizeBar, motion } from "./ui";
-import { shortPath } from "./paths";
+import { type CleanupRule, type DiskNode, type RuleMatch, type RuleMatches, formatSize } from "../state/disk";
+import { Badge, Button, Checkbox, EmptyState, IconButton, IconSlot, SizeBar, motion } from "../ui";
+import { shortPath } from "../state/paths";
 
 const icons: Record<string, string> = {
   "user-cache": Database,

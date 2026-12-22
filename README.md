@@ -64,9 +64,18 @@ The last directory is saved in `~/Library/Application Support/Disktree/state.jso
 
 ## Project layout
 
-- `App.tsx`: TSX application entry.
-- `ext/disktree-native/`: local Rust nshm and scanner tests.
-- `scripts/`: existing release packaging and smoke checks.
+The folders follow [Nex](https://github.com/huacnlee/nex), as in the other NSH apps.
+
+- `App.tsx`: the app entry.
+- `src/ui/`: the design system: buttons, controls, surfaces and motion. The only layer that styles `nsh/base` controls.
+- `src/workspace/`: the window and its views: Clean up, the treemap, and the Details and Selected panels.
+- `src/overlays/`: the rules panel.
+- `src/state/`: the disk model, cleanup rules, paths, and the scanner's typed requests.
+- `ext/disktree-native/`: the app's Rust (nshm): the scanner and its tests.
+- `assets/icon/`: the app icon.
+- `tests/`: the app's flows on a fake scanner, unit tests, and the installer's and update manifest's tests.
+- `docs/DESIGN.md`: the design rules and motion inventory.
+- `scripts/`: release packaging and smoke checks.
 - `website/`: the [project website](https://huacnlee.github.io/disktree/), which also serves `install.sh`. See [website/README.md](website/README.md).
 
 Updater-enabled releases check for updates quietly on launch. Use **Update available** in the status bar, or **View options → Check for updates…**, then download and confirm **Install and restart**. Your saved scan directory is preserved. Older releases can be upgraded with the installer.
@@ -196,7 +205,7 @@ The measurements and implementation suggest:
 
 Disk size measures allocated blocks; Apparent measures logical bytes; Files weights the map by file count. Hard-linked bytes are counted once. Symbolic links, other devices, and cloud-only directory placeholders are not traversed. Unreadable paths are reported and make scan totals incomplete. APFS clones are counted independently; system purgeable space and snapshots are not scanned files. Protected macOS locations may require Full Disk Access for the app, or for the terminal during development.
 
-The application is MIT licensed. The nsh runtime is distributed under its accompanying Apache license. The icon in `assets/icon.svg` is original to this project.
+The application is MIT licensed. The nsh runtime is distributed under its accompanying Apache license. The icon in `assets/icon/icon.svg` is original to this project.
 
 ## More projects
 

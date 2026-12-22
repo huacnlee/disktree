@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
-import { kind, mosaic, sizeStops, sizeColor, type DiskNode, type Scanner } from "../src/disk";
-import { findMatches, glob, recommendedRules } from "../src/rules";
+import { kind, mosaic, sizeStops, sizeColor, type DiskNode, type Scanner } from "../src/state/disk";
+import { findMatches, glob, recommendedRules } from "../src/state/rules";
 test("file categories prefer specific path segments", () => {
   const cases = [
     ["/Users/jason/work/project/.git/objects", "Git"],

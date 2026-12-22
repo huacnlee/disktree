@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 test("browse, filter, and remove items from Cleanup", async () => {
-  const app = await open("./explorer.tsx", { width: 1280, height: 850 });
+  const app = await open("./ExplorerHarness.tsx", { width: 1280, height: 850 });
   app.onDialog((dialog) => (dialog.title === "Permanently delete?" ? "Delete" : "Cancel"));
   await app.press("label:Explore");
   await app.waitFor("label:Select Projects");
@@ -29,7 +29,7 @@ test("browse, filter, and remove items from Cleanup", async () => {
 });
 
 test("items that cannot be removed stay listed and can be cleared", async () => {
-  const app = await open("./explorer.tsx", { width: 1280, height: 850 });
+  const app = await open("./ExplorerHarness.tsx", { width: 1280, height: 850 });
   app.onDialog(() => "Delete");
   await app.press("label:Explore");
   await app.waitFor("label:Select recording.mov");
@@ -50,7 +50,7 @@ test("items that cannot be removed stay listed and can be cleared", async () => 
 });
 
 test("recommendations are the main view and a user rule adds to them", async () => {
-  const app = await open("./explorer.tsx", { width: 1280, height: 850 });
+  const app = await open("./ExplorerHarness.tsx", { width: 1280, height: 850 });
   await app.waitFor("text:Nothing to clean up here");
   await app.press("label:Rules");
   await app.waitFor("label:Use rule Unused node_modules");
@@ -74,7 +74,7 @@ test("recommendations are the main view and a user rule adds to them", async () 
 });
 
 test("desktop shortcuts browse, mark and return to contents", async () => {
-  const app = await open("./explorer.tsx", {
+  const app = await open("./ExplorerHarness.tsx", {
     width: 1280,
     height: 850,
     platform: "macos",
@@ -105,7 +105,7 @@ test("desktop shortcuts browse, mark and return to contents", async () => {
 });
 
 test("rescan reports progress and restores the explorer", async () => {
-  const app = await open("./explorer.tsx", {
+  const app = await open("./ExplorerHarness.tsx", {
     width: 1280,
     height: 850,
     clock: { time: 0 },
@@ -120,7 +120,7 @@ test("rescan reports progress and restores the explorer", async () => {
 
 test("startup checks silently and the update menu opens the prompt on demand", async () => {
   const calls: string[] = [];
-  const app = await open("./explorer.tsx", {
+  const app = await open("./ExplorerHarness.tsx", {
     width: 1280,
     height: 850,
     modules: {
@@ -152,7 +152,7 @@ test("startup checks silently and the update menu opens the prompt on demand", a
 });
 
 test("pressing a recommended row toggles its checkbox", async () => {
-  const app = await open("./explorer.tsx", { width: 1280, height: 850 });
+  const app = await open("./ExplorerHarness.tsx", { width: 1280, height: 850 });
   await app.waitFor("text:Nothing to clean up here");
   await app.press("label:Rules");
   await app.type("label:Rule pattern", "*.pdf");

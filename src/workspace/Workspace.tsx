@@ -14,11 +14,11 @@ import {
   type ViewRef,
 } from "nsh";
 import { AlertDialog } from "nsh/base";
-import { findMatches, loadRules, saveRules } from "./rules";
+import { findMatches, loadRules, saveRules } from "../state/rules";
 import { Menu, isAvailable as desktopAvailable, Window, currentWindow, titleBar } from "nsh/desktop";
 import * as updater from "nsh/updater";
 import { Application } from "nsh/desktop";
-import { collapseBreadcrumbs } from "./breadcrumbs";
+import { collapseBreadcrumbs } from "../state/breadcrumbs";
 import {
   type Scanner,
   type ScanProgress,
@@ -32,7 +32,7 @@ import {
   mosaic,
   formatSize,
   within,
-} from "./disk";
+} from "../state/disk";
 import { Icon } from "nsh-icon";
 import {
   ChartTreemap,
@@ -43,13 +43,13 @@ import {
   Refresh,
   Sparkles,
 } from "nsh-icon-tabler";
-import { Button, IconButton, Input, Menu as OptionsMenu, MenuItem, SizeBar, Tabs, motion } from "./ui";
+import { Button, IconButton, Input, Menu as OptionsMenu, MenuItem, SizeBar, Tabs, motion } from "../ui";
 import { AppMark, EmptyMap, MapTile, SizeLegend } from "./treemap";
 import { CleanupView } from "./cleanup-view";
-import { RulesSheet } from "./rules-sheet";
+import { RulesSheet } from "../overlays/rules-sheet";
 import { SelectionPanel } from "./selection-panel";
 import { Inspector } from "./inspector";
-import { home as homeFolder, shortPath } from "./paths";
+import { home as homeFolder, shortPath } from "../state/paths";
 
 // Runners built from released NSH 0.6.x (a TSX app with a Rust nshm) still
 // open the main window themselves (window model v1) and predate the built-in

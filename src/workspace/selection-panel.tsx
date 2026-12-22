@@ -1,9 +1,9 @@
 import { List, Text, View } from "nsh";
 import { Icon } from "nsh-icon";
 import { AlertTriangle, File, Folder, ListCheck, Trash, TrashX, X } from "nsh-icon-tabler";
-import { type DiskNode, formatSize } from "./disk";
-import { parentOf, shortPath } from "./paths";
-import { Button, EmptyState, IconButton } from "./ui";
+import { type DiskNode, formatSize } from "../state/disk";
+import { parentOf, shortPath } from "../state/paths";
+import { Button, EmptyState, IconButton } from "../ui";
 
 /** The items chosen for removal, why any of them could not be removed, and the removal actions. */
 export function SelectionPanel(p: {

@@ -1,9 +1,9 @@
 import { Scroll, Text, View } from "nsh";
 import { Icon } from "nsh-icon";
 import { Check, ChevronLeft, ChevronRight, File, Folder } from "nsh-icon-tabler";
-import { type DirectoryView, type DiskNode, type Metric, formatSize, kind, sizeColor } from "./disk";
-import { shortPath } from "./paths";
-import { Button, IconButton, SectionHeader, SizeBar } from "./ui";
+import { type DirectoryView, type DiskNode, type Metric, formatSize, kind, sizeColor } from "../state/disk";
+import { shortPath } from "../state/paths";
+import { Button, IconButton, SectionHeader, SizeBar } from "../ui";
 
 const value = (node: DiskNode, metric: Metric) =>
   metric === "files" ? `${node.files.toLocaleString()} files` : formatSize(node[metric]);

@@ -45,7 +45,7 @@ def main():
         info.update(CFBundleName='Disktree',CFBundleDisplayName='Disktree',CFBundleIconFile='AppIcon',CFBundleVersion=version)
         with (app/'Info.plist').open('wb') as file:
             plistlib.dump(info,file)
-        run('sips','-s','format','png',str(ROOT/'assets/icon.svg'),'--out',str(build/'icon.png'))
+        run('sips','-s','format','png',str(ROOT/'assets/icon/icon.svg'),'--out',str(build/'icon.png'))
         iconset=build/'AppIcon.iconset'
         if iconset.exists():shutil.rmtree(iconset)
         iconset.mkdir()
@@ -96,7 +96,7 @@ exec "$host" "$@"
     updater={**config['updater'],'id':config['id'],'version':version}
     (nsh/'assets/nsh-updater.json').write_text(json.dumps(updater))
     (stage/'.disktree-install').write_text(f'v{version} {target}\n')
-    shutil.copy2(ROOT/'assets/icon.svg',resources/'icon.svg')
+    shutil.copy2(ROOT/'assets/icon/icon.svg',resources/'icon.svg')
     shutil.copy2(ROOT/'LICENSE',stage/'LICENSE')
     shutil.copy2(ROOT/'assets/LICENSE.nsh',stage/'LICENSE.nsh')
     if system=='Darwin':run('codesign','--force','--deep','--sign','-','--timestamp=none',str(stage/'Disktree.app'))
