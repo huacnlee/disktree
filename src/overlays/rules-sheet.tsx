@@ -1,8 +1,8 @@
 import { Scroll, Text, View, signal } from "nsh";
 import { Plus, Trash, X } from "nsh-icon-tabler";
-import { type CleanupRule, formatSize } from "./disk";
-import { describe, parseSize } from "./rules";
-import { Button, IconButton, Input, SectionHeader, SidePanel, Switch } from "./ui";
+import { type CleanupRule, formatSize } from "../state/disk";
+import { describe, parseSize } from "../state/rules";
+import { Button, IconButton, Input, SectionHeader, SidePanel, Switch } from "../ui";
 
 /** Turns cleanup rules on and off, and adds or deletes the user's own. */
 export function RulesSheet(p: {

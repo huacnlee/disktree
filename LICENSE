@@ -20,7 +20,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Portions of native/src/scanner/macos.rs are adapted from tobi/disktree:
+Portions of ext/disktree-native/src/scanner/macos.rs are adapted from tobi/disktree:
 
 MIT License
 

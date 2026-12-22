@@ -1,8 +1,8 @@
 import { Canvas, Text, View, cleanup, token, type ContextMenuEvent } from "nsh";
 import { Icon } from "nsh-icon";
 import { ArrowUpRight, Check } from "nsh-icon-tabler";
-import { type ScanProgress, type Tile, formatSize, sizeStops, tileColor } from "./disk";
-import { SizeBar } from "./ui";
+import { type ScanProgress, type Tile, formatSize, sizeStops, tileColor } from "../state/disk";
+import { SizeBar } from "../ui";
 
 const rgba = (hex: string, alpha: number) =>
   `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${alpha})`;
