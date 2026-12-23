@@ -98,7 +98,7 @@ Clone the repository and run the app:
 ```sh
 git clone https://github.com/huacnlee/disktree.git
 cd disktree
-curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.10.0/install.sh | NSH_VERSION=v0.10.0 sh
+curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.11.0/install.sh | NSH_VERSION=v0.11.0 sh
 nsh run
 ```
 
