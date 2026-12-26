@@ -8,6 +8,7 @@ Disktree helps people free disk space. **Clean up** is the main view: what the c
 - `src/ui/` is the only layer that styles `nsh/base` controls: Button, IconButton, Badge, Checkbox, Switch, Tabs, Input, Menu/MenuItem, SidePanel, SectionHeader, EmptyState, SizeBar, IconSlot. Features compose them and never style controls themselves.
 - Type: the system font for the UI. Monospace only for sizes, paths and counts.
 - Radius scale: `--radius` 8 (cards, panels), `--radius-control` 6 (buttons, inputs), `--radius-tile` 4 (treemap tiles).
+- Window buttons: nothing of ours sits under them. The title bar row pads by `titleBar()`, and `SidePanel` starts below the title bar where the buttons are at the right (Linux, Windows).
 - Icons: Tabler through `nsh-icon`. Icon-only buttons carry a tooltip with their shortcut.
 
 ## Motion inventory
