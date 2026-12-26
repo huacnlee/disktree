@@ -160,11 +160,10 @@ def main():
                     try:
                         code = process.wait(timeout=90)
                         if case in ('success', 'auto-success'):
-                            # The first launch of the new app is slow on a busy Intel Mac runner.
                             until = time.monotonic() + 90
                             while not any(event['version'] == args.new and event['outcome'] == 'current' for event in outcomes()):
-                                if time.monotonic() > until:
-                                    raise AssertionError('New GUI did not restart and report up-to-date')
+                                if time.monotonic() > until or any(event['outcome'] == 'failed' for event in outcomes()):
+                                    raise AssertionError(f'New GUI did not restart and report up-to-date: exit code {code}, {outcomes()}')
                                 time.sleep(0.1)
                             time.sleep(1.2)  # The restarted GUI completes its quit command.
                             assert code == 0
