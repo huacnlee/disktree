@@ -9,6 +9,7 @@ import {
   Tabs as BaseTabs,
 } from "nsh/base";
 import { Text, View, type JSX, type ViewRef } from "nsh";
+import { isAvailable as desktopAvailable, titleBar } from "nsh/desktop";
 import { Icon } from "nsh-icon";
 import { Check, Minus } from "nsh-icon-tabler";
 import { Badge } from "./button";
@@ -193,7 +194,9 @@ export function Menu(p: { open: boolean; change: (open: boolean) => void; trigge
   );
 }
 
-/** A panel that slides in from the right edge over a dimmed window: secondary tasks such as editing rules. */
+/** A panel that slides in from the right edge over a dimmed window: secondary tasks such as editing rules.
+ * Where the window buttons are at the right (Linux, Windows) it starts below the title bar, so its own close
+ * button is never under them. */
 export function SidePanel(p: {
   open: boolean;
   change: (open: boolean) => void;
@@ -208,7 +211,8 @@ export function SidePanel(p: {
       accessibilityLabel={p.title}
       onOpenChange={(e) => p.change(e.open)}
       backdropClass="bg-black/30"
-      popupClass="w-[400px] h-full border-l border-border bg-background"
+      popupClass="w-[400px] border-l border-border bg-background"
+      popupStyle={{ top: desktopAvailable && titleBar().right > 0 ? titleBar().height : 0 }}
       footer={p.footer}
       footerClass="border-t border-border px-5 py-4"
     >
