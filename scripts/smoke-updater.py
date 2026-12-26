@@ -141,7 +141,9 @@ def main():
                 log_path = folder / 'app.log'
                 observations = state.with_suffix('.updater.jsonl')
                 def outcomes():
-                    return [json.loads(line) for line in observations.read_text().splitlines()] if observations.exists() else []
+                    # The app may still be writing the last line.
+                    lines = observations.read_text().splitlines(keepends=True) if observations.exists() else []
+                    return [json.loads(line) for line in lines if line.endswith('\n')]
                 state.write_text(json.dumps({'directory': str(tree)}))
                 fallback = folder / 'fallback-home'
                 fallback.mkdir()
@@ -160,10 +162,13 @@ def main():
                     try:
                         code = process.wait(timeout=90)
                         if case in ('success', 'auto-success'):
-                            until = time.monotonic() + 30
-                            while not any(event['version'] == args.new and event['outcome'] == 'current' for event in outcomes()):
-                                if time.monotonic() > until:
-                                    raise AssertionError('New GUI did not restart and report up-to-date')
+                            until = time.monotonic() + 90
+                            while True:
+                                seen = outcomes()
+                                if any(event['version'] == args.new and event['outcome'] == 'current' for event in seen):
+                                    break
+                                if code != 0 or time.monotonic() > until or any(event['outcome'] == 'failed' for event in seen):
+                                    raise AssertionError(f'New GUI did not restart and report up-to-date: exit code {code}, {seen}')
                                 time.sleep(0.1)
                             time.sleep(1.2)  # The restarted GUI completes its quit command.
                             assert code == 0

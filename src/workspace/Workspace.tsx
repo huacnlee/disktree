@@ -403,6 +403,8 @@ function Explorer(props: { scanner: Scanner }) {
     const record = (outcome: string, text: string) =>
       scanner.recordUpdate?.(outcome, text, version).catch(() => {});
     try {
+      // NSH refuses a second check while the one at startup still runs.
+      await startupCheck;
       const update = await updater.checkForUpdate();
       if (!update) return void (await record("current", "Disktree is up to date."));
       await record("available", update.version);
@@ -828,13 +830,13 @@ function Explorer(props: { scanner: Scanner }) {
   );
   // Start the request during initialization so the first frame is already scanning.
   void scan();
-  void runScript();
-  void updater
+  const startupCheck = updater
     .checkForUpdate()
     .then((update) => {
       updateAvailable.set(!!update);
     })
     .catch(() => {});
+  void runScript();
   const scanTotal = () => snapshot()?.root.size || 0;
   const isMarked = (node: DiskNode) =>
     marked().some((n) => n.path === node.path || node.path.startsWith(n.path + "/"));
