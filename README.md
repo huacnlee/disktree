@@ -82,10 +82,10 @@ Updater-enabled releases check for updates quietly on launch. Use **Update avail
 
 ## Development
 
-Install the NSH 0.11 CLI and Rust toolchain to build the TSX application and its local native scanner extension.
+Install the NSH 0.12 CLI and Rust toolchain to build the TSX application and its local native scanner extension.
 
 ```sh
-curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.11.1/install.sh | NSH_VERSION=v0.11.1 sh
+curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.12.0/install.sh | NSH_VERSION=v0.12.0 sh
 nsh --version
 nsh dev
 ```
