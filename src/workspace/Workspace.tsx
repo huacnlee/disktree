@@ -1101,11 +1101,11 @@ function Explorer(props: { scanner: Scanner }) {
         </View>
         <View class="w-[340px] border-l border-border bg-sidebar" style={{ flexShrink: 0 }}>
           <If when={mode() === "explore"}>
-            <Tabs<"details" | "selected">
+            <Tabs
               label="Panel"
               look="underline"
               value={panel()}
-              change={(p) => panel.set(p)}
+              change={(p) => panel.set(p === "selected" ? "selected" : "details")}
               items={[
                 { key: "details", label: "Details" },
                 { key: "selected", label: "Selected", count: marked().length },
