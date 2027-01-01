@@ -1,0 +1,51 @@
+# Temporary: packages a small app that has a Rust nshm with the CLI of an NSH commit, as a nightly does.
+name: nshs e2e
+on:
+  push:
+    branches: ["agent/T-18366-e2e"]
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, target: macos }
+          - { os: windows-latest, target: windows }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      REV: 2960177875ad7087bca72a14f3191799c45d7093
+      CARGO_PROFILE_RELEASE_LTO: "off"
+    steps:
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the CLI
+        run: |
+          git init -q nsh && cd nsh
+          git fetch -q --depth 1 https://github.com/longbridge/nsh "$REV" && git checkout -q FETCH_HEAD
+          [ "$RUNNER_OS" != Windows ] || { echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"; export LIBCLANG_PATH='C:\Program Files\LLVM\bin'; }
+          NSH_CHANNEL=nightly cargo build --release --locked -p nsh-cli
+      - name: Package
+        run: |
+          mkdir -p dist/bin app && cp nsh/target/release/nsh dist/bin/ 2>/dev/null || cp nsh/target/release/nsh.exe dist/bin/
+          mv nsh nsh-src-moved
+          cd app
+          echo '{"name":"Probe","id":"com.example.probe","version":"1.0.0","dependencies":{"nsh-extra":"^0.12"}}' > nsh.json
+          cat > App.tsx <<'T'
+          import { mount, runtimeInfo } from "nsh";
+          console.log("PROBE_ENGINE " + runtimeInfo().engine);
+          mount(() => <div><text>hello</text></div>);
+          T
+          ../dist/bin/nsh --version
+          ../dist/bin/nsh package --nshs --target ${{ matrix.target }} -o out $([ "$RUNNER_OS" != macOS ] || echo --sign -)
+          find out -maxdepth 4 | head -40
+      - name: Start it
+        run: |
+          cd app; bin=$(find out -type f \( -path '*MacOS/Probe' -o -name Probe.exe \) | head -1)
+          RUST_LOG=info "$bin" > log 2>&1 & pid=$!
+          sleep 25; kill $pid 2>/dev/null || true
+          cat app/log; grep -q 'PROBE_ENGINE nshs' app/log
