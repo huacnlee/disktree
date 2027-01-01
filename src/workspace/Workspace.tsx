@@ -141,7 +141,7 @@ function Explorer(props: { scanner: Scanner }) {
         errors: 0,
       });
     });
-    async function poll() {
+    async function poll(): Promise<void> {
       try {
         const progress = await scanner.scanProgress(progressToken);
         if (stopped) return;
@@ -727,7 +727,7 @@ function Explorer(props: { scanner: Scanner }) {
     const progressToken = "remove-" + Date.now();
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
-    async function pollRemoval() {
+    async function pollRemoval(): Promise<void> {
       try {
         const progress = await scanner.removalProgress(progressToken);
         if (active && progress) removalProgress.set(progress);
@@ -1101,7 +1101,7 @@ function Explorer(props: { scanner: Scanner }) {
         </View>
         <View class="w-[340px] border-l border-border bg-sidebar" style={{ flexShrink: 0 }}>
           <If when={mode() === "explore"}>
-            <Tabs
+            <Tabs<"details" | "selected">
               label="Panel"
               look="underline"
               value={panel()}
