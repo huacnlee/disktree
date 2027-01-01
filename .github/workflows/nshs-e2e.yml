@@ -36,9 +36,9 @@ jobs:
           cd app
           echo '{"name":"Probe","id":"com.example.probe","version":"1.0.0","dependencies":{"nsh-extra":"^0.12"}}' > nsh.json
           cat > App.tsx <<'T'
-          import { mount, runtimeInfo } from "nsh";
+          import { mount, runtimeInfo, Text, View } from "nsh";
           console.log("PROBE_ENGINE " + runtimeInfo().engine);
-          mount(() => <div><text>hello</text></div>);
+          mount(() => <View><Text>hello</Text></View>);
           T
           ../dist/bin/nsh --version
           ../dist/bin/nsh package --nshs --target ${{ matrix.target }} -o out $([ "$RUNNER_OS" != macOS ] || echo --sign -)
