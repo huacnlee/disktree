@@ -53,13 +53,18 @@ jobs:
       - name: Setup NSH
         uses: native-shell/setup-nsh@v1
         with:
-          version: 0.12.0
+          # What release.yml packages with.
+          version: nightly
       - name: Rust tests and lint
         run: |
           nsh check
           cargo test --manifest-path ext/disktree-native/Cargo.toml --locked
           cargo clippy --manifest-path ext/disktree-native/Cargo.toml --all-targets --locked -- --deny warnings
           cargo fmt --manifest-path ext/disktree-native/Cargo.toml --check
+      # On nshs, as the packages run: the engines can differ where types say a value is never missing.
+      - name: Headless app tests
+        if: runner.os == 'Linux'
+        run: nsh test --nshs
       - name: Installer and release manifest tests
         run: python3 -B -m unittest discover -s tests -p 'test_*.py' -v
       - name: Real Linux GUI update and rollback

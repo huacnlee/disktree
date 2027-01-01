@@ -142,7 +142,7 @@ function Explorer(props: { scanner: Scanner }) {
         errors: 0,
       });
     });
-    async function poll() {
+    async function poll(): Promise<void> {
       try {
         const progress = await scanner.scanProgress(progressToken);
         if (stopped) return;
@@ -314,7 +314,7 @@ function Explorer(props: { scanner: Scanner }) {
     const nodes = Array.from(hovered().values()).sort(
       (a, b) => b.path.length - a.path.length,
     );
-    toggleMark(nodes[0] || (pointerInMap() ? null : selection()));
+    toggleMark(nodes[0] ?? (pointerInMap() ? null : selection()));
   }
   const frame = signal(
     { width: 700, height: 520 },
@@ -731,7 +731,7 @@ function Explorer(props: { scanner: Scanner }) {
     const progressToken = "remove-" + Date.now();
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
-    async function pollRemoval() {
+    async function pollRemoval(): Promise<void> {
       try {
         const progress = await scanner.removalProgress(progressToken);
         if (active && progress) removalProgress.set(progress);
@@ -1109,7 +1109,7 @@ function Explorer(props: { scanner: Scanner }) {
               label="Panel"
               look="underline"
               value={panel()}
-              change={(p) => panel.set(p)}
+              change={(p) => panel.set(p === "selected" ? "selected" : "details")}
               items={[
                 { key: "details", label: "Details" },
                 { key: "selected", label: "Selected", count: marked().length },

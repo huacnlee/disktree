@@ -30,7 +30,7 @@ def main():
     platform_name='macos' if system=='Darwin' else 'linux'
     with tempfile.TemporaryDirectory(dir=build) as temporary:
         output=Path(temporary)
-        run('nsh','package','--target',platform_name,'--name','disktree',
+        run('nsh','package','--nshs','--target',platform_name,'--name','disktree',
             '--app-version',version,'--out',str(output),env=env)
         if system=='Darwin':
             stage.mkdir()
