@@ -4,6 +4,7 @@ import {
   createAnimatedValue,
   LayoutAnimation,
   reduceMotion,
+  Keyboard,
   keymap,
   computed,
   effect,
@@ -253,6 +254,8 @@ function Explorer(props: { scanner: Scanner }) {
   }
   /** Shows an entry in Inspect, opening the folder that holds it. */
   function reveal(node: DiskNode) {
+    // A field still being typed in would take the arrows, Space and Return.
+    Keyboard.dismiss();
     if (busy() || browseBusy()) return;
     const parent = node.path.slice(0, node.path.lastIndexOf("/")) || "/";
     batch(() => {
@@ -518,6 +521,7 @@ function Explorer(props: { scanner: Scanner }) {
     );
   }
   function selectOrEnter(node: DiskNode) {
+    Keyboard.dismiss();
     if (busy() || browseBusy()) return;
     if (node.aggregate || (selection()?.path === node.path && node.directory))
       enter(node);
