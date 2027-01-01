@@ -43,7 +43,8 @@ jobs:
       - name: Setup NSH
         uses: native-shell/setup-nsh@v1
         with:
-          version: 0.12.0
+          # Until nshs is released, packages are built with NSH's latest nightly and run on nshs (`--nshs`), not QuickJS.
+          version: nightly
       - name: Installer regression tests
         run: python -B -m unittest discover -s tests -p 'test_*.py' -v
       - name: Build native package
