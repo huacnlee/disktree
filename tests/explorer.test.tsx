@@ -169,3 +169,16 @@ test("pressing a recommended row toggles its checkbox", async () => {
   await app.press("label:Clean up");
   await app.waitFor("text:Nothing to clean up yet");
 });
+
+test("the arrows follow a press on a row, not the filter it was found with", async () => {
+  const app = await open("./ExplorerHarness.tsx", { width: 1280, height: 850 });
+  await app.press("label:Explore");
+  await app.waitFor("label:Select notes.pdf");
+  const selected = (name: string) => app.texts().includes("/Volumes/Workspace/" + name);
+  await app.type("label:Filter names", "o");
+  await app.press("label:Select recording.mov");
+  await app.waitUntil(() => selected("recording.mov"));
+  await app.keyboard.press("down");
+  await app.waitUntil(() => selected("notes.pdf"));
+  expect(app.value("label:Filter names")).toBe("o");
+});
