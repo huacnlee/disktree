@@ -48,4 +48,4 @@ jobs:
           cd app; bin=$(find out -type f \( -path '*MacOS/Probe' -o -name Probe.exe \) | head -1)
           RUST_LOG=info "$bin" > log 2>&1 & pid=$!
           sleep 25; kill $pid 2>/dev/null || true
-          cat app/log; grep -q 'PROBE_ENGINE nshs' app/log
+          cat log; grep -q 'PROBE_ENGINE nshs' log
