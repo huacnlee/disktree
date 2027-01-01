@@ -1,6 +1,6 @@
 import { mount } from "nsh";
 import { App } from "../src/workspace/Workspace";
-import type { DiskNode, Scanner } from "../src/state/disk";
+import type { DiskNode, Scanner, Snapshot } from "../src/state/disk";
 
 function node(name: string, size: number, directory = false): DiskNode {
   return {
@@ -23,7 +23,7 @@ const folder = node("Projects", 1500000, true);
 const nested = { ...node("main.ts", 1500000), path: folder.path + "/main.ts" };
 folder.children = [nested];
 let items = [folder, node("recording.mov", 950000), node("notes.pdf", 550000)];
-const snapshot = () => ({
+const snapshot = (): Snapshot => ({
   id: "fixture",
   root,
   total: 6000000,

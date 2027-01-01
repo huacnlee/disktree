@@ -311,7 +311,7 @@ function Explorer(props: { scanner: Scanner }) {
     const nodes = Array.from(hovered().values()).sort(
       (a, b) => b.path.length - a.path.length,
     );
-    toggleMark(nodes[0] || (pointerInMap() ? null : selection()));
+    toggleMark(nodes[0] ?? (pointerInMap() ? null : selection()));
   }
   const frame = signal(
     { width: 700, height: 520 },
